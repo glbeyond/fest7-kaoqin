@@ -728,6 +728,36 @@ function updatePickerCount() {
 /* ---------------- 审批 ---------------- */
 function subKeyEmp(s) { return s.employeeId ? "id:" + s.employeeId : "name:" + (s.employeeName || ""); }
 
+/* ---------------- 疑似重复（V13.2 · D2）：只在前端按已有数据实时计算，只做标记，不拒绝、不写表 ----------------
+ * 同员工 + 同性质 + 同日期，并且：
+ *   - 按时间段：开始 / 结束时间一致；直接填小时：小时数一致；多日请假（逐日记录）：每天小时数一致；
+ *   - 自定义费用：金额与说明都一致。
+ * 只与同一员工“待审批 / 已通过”的其他记录比较（已驳回的不算，自己不算自己）；已驳回的行本身不标记。 */
+function dupKeyOf(s) {
+  var emp = subKeyEmp(s);
+  var base = emp + "|" + s.type + "|" + s.date + "|";
+  if (s.type === "custom") return base + round2(Number(s.amount) || 0) + "|" + String(s.note || "").trim();
+  var mode = s.hoursMode || "direct";
+  if (mode === "range") return base + "range|" + String(s.startTime || "").slice(0, 5) + "|" + String(s.endTime || "").slice(0, 5);
+  return base + mode + "|" + round2(Number(s.hours) || 0);
+}
+
+/** 返回 { 申请id: 同组其他记录条数 }，只含疑似重复的行 */
+function buildDupMap() {
+  var groups = {};
+  ui.submissions.forEach(function (s) {
+    if (s.status !== "pending" && s.status !== "approved") return;
+    var k = dupKeyOf(s);
+    (groups[k] = groups[k] || []).push(s.id);
+  });
+  var out = {};
+  Object.keys(groups).forEach(function (k) {
+    var ids = groups[k];
+    if (ids.length > 1) ids.forEach(function (id) { out[id] = ids.length - 1; });
+  });
+  return out;
+}
+
 function apMatches(s, ignoreStatus) {
   var f = ui.ap;
   if (!ignoreStatus && f.status !== "all" && s.status !== f.status) return false;
@@ -785,6 +815,7 @@ function apRowHtml(s) {
   var nameExtra = "";
   if (!s.employeeId) nameExtra += ' <span class="tag tag-rejected">' + I("link-2-off") + "未匹配</span>";
   else if (s.employeeActive === false) nameExtra += ' <span class="tag tag-muted">已停用</span>';
+  if (ui.dupMap && ui.dupMap[s.id]) nameExtra += ' <span class="tag tag-dup" data-dup="1" title="同一员工、同日期、同时段（或同小时数 / 同金额）已有另外 ' + ui.dupMap[s.id] + ' 条待审批或已通过的记录，请核对是否重复提交">' + I("triangle-alert") + "疑似重复</span>";
   var imp = "";
   if (pending) {
     var im = impactOf(s);
@@ -808,6 +839,7 @@ function apRowHtml(s) {
 
 function renderApprove() {
   var f = ui.ap;
+  ui.dupMap = buildDupMap();
   var base = ui.submissions.filter(function (s) { return apMatches(s, true); });
   var cnt = { pending: 0, approved: 0, rejected: 0, all: base.length };
   base.forEach(function (s) { cnt[s.status] = (cnt[s.status] || 0) + 1; });

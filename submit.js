@@ -20,6 +20,7 @@ var state = {
   errors: {},
   preview: { status: "wait", hours: 0, days: [], text: "" },
   confirm: false,
+  requestId: null,
   submitting: false,
   justSubmitted: null,
   refreshing: false
@@ -458,6 +459,7 @@ function review(btn) {
       return;
     }
     state.confirm = true;
+    state.requestId = newRequestId(); // 每次打开确认弹层换新；弹层内失败重试沿用同一个
     Array.prototype.forEach.call(document.querySelectorAll("#toasts .toast.err"), function (t) { t.remove(); });
     render();
     var sb = document.getElementById("submit-btn");
@@ -470,23 +472,42 @@ function review(btn) {
   } else go();
 }
 
+/** 随机请求 ID（32 位十六进制）：同一次“确认提交”弹层内沿用，用于后端防重复入库 */
+function newRequestId() {
+  var out = "";
+  try {
+    var a = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    for (var i = 0; i < a.length; i++) out += ("0" + a[i].toString(16)).slice(-2);
+  } catch (e) {
+    for (var j = 0; j < 4; j++) out += Math.random().toString(16).slice(2, 10).padEnd(8, "0");
+  }
+  return out;
+}
+
 function submitNow(btn) {
   if (state.submitting) return;
   var payload = buildPayload();
+  if (!state.requestId) state.requestId = newRequestId();
+  payload.requestId = state.requestId;
   var name = empName();
   var q = currentQuantity() || {};
   var when = state.type !== "custom" && state.hoursMode === "multi-day" ? state.f.date + " → " + state.f.endDate :
     state.f.date + (state.type !== "custom" && state.hoursMode === "range" ? " " + state.f.startTime + "–" + state.f.endTime : "");
   state.submitting = true;
+  // 重试时先清掉上一次失败的红色提示，避免成功后还留着“网络失败”
+  Array.prototype.forEach.call(document.querySelectorAll("#toasts .toast.err"), function (t) { t.remove(); });
   withButtonBusy(btn, "提交中…", function () {
     return run("submitApplication", payload).then(function (result) {
       var n = result.count || (result.submissions && result.submissions.length) || 1;
+      state.requestId = null; // 成功后换新：下一次提交用新的 ID
       if (!state.f.otherName) writeLastEmp(state.f.employeeId);
       state.justSubmitted = {
         count: n, type: state.type, name: name, when: when,
         qty: state.type === "custom" ? moneyHtml(payload.amount, { sign: true }) : formatHours(q.hours) + " 小时",
         at: localStamp()
       };
+      // result.duplicate：之前的提交其实已成功（只是响应没收到），按成功处理，文案与普通成功一致
       toast(n > 1 ? "已提交 " + n + " 条请假，等待审批" : "已提交，等待审批", "ok");
       state.submitting = false;
       state.confirm = false;

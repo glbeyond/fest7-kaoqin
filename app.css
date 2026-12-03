@@ -152,6 +152,7 @@ select.chip.on{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www
 .tag-info{background:var(--color-info-bg);color:var(--color-info);border-color:var(--color-info-border)}
 .tag-muted{background:var(--n-100);color:var(--n-600);border-color:var(--n-200)}
 .tag-lock{background:var(--n-800);color:#fff;border-color:var(--n-800)}
+.tag-dup{background:var(--color-warning-bg);color:var(--amber-800);border-color:var(--color-warning-border);margin-left:4px}
 .type{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-13);font-weight:600;color:var(--color-text);white-space:nowrap}
 .type .ti{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--n-100);color:var(--n-700);flex:0 0 auto}
 .type .ti svg{width:15px;height:15px}
