@@ -2,8 +2,8 @@
  * 静态资源：cache-first，后台更新。
  * script.google.com API（含 POST）走网络，不写入缓存。
  */
-var CACHE_VER = "fest7-kaoqin-v11-ui2";
-var V = "?v=11";
+var CACHE_VER = "fest7-kaoqin-v12-safe";
+var V = "?v=12";
 var PRECACHE = [
   "./",
   "./index.html",
