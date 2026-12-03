@@ -635,6 +635,23 @@ body.has-bbar .pwa-hint{bottom:calc(150px + env(safe-area-inset-bottom))}
 .m-foot{text-align:center;margin-top:20px;font-size:12.5px;color:var(--color-text-3)}
 .m-foot a{color:var(--color-text-3);text-decoration:none;display:inline-flex;align-items:center;gap:4px;padding:10px}
 .m-foot a:hover{color:var(--color-text-2)}
+.m-ver{font-size:var(--fs-11);color:var(--color-text-3);letter-spacing:.02em;font-feature-settings:"tnum";padding-bottom:4px}
+.err[hidden]{display:none}
+#edit-err{margin-top:12px;padding:8px 12px;border-radius:var(--radius-sm);background:var(--color-danger-bg);line-height:1.5}
+/* 版本更新记录（后台 · 数据备份与密码） */
+.cl-card{grid-column:1/-1}
+.cl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.cl-item{padding:14px 0;border-top:1px solid var(--color-divider)}
+.cl-item:first-child{border-top:0;padding-top:0}
+.cl-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.cl-v{font-weight:700;font-size:var(--fs-15);color:var(--color-text);font-feature-settings:"tnum"}
+.cl-cur .cl-v{color:var(--color-primary)}
+.cl-tag{font-size:var(--fs-11);font-weight:600;color:var(--color-primary);background:var(--color-primary-soft);padding:1px 8px;border-radius:999px}
+.cl-t{font-size:var(--fs-14);font-weight:600;color:var(--color-text)}
+.cl-d{margin-left:auto;font-size:var(--fs-12);color:var(--color-text-3);font-feature-settings:"tnum"}
+.cl-ul{margin:8px 0 0;padding-left:18px;color:var(--color-text-2);font-size:var(--fs-13);line-height:1.65}
+.data-card .card-b>.cl-note{margin:12px 0 0;font-size:var(--fs-12)}
+@media (max-width:560px){.cl-d{margin-left:0;flex-basis:100%}}
 .appbar{position:sticky;top:0;z-index:var(--z-topbar);padding:env(safe-area-inset-top) 8px 0;background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--color-border)}
 .appbar .in{display:flex;align-items:center;gap:6px;height:56px;width:100%;max-width:640px;margin:0 auto}
 .appbar .back{width:44px;height:44px;display:grid;place-items:center;color:var(--n-700);border:0;background:transparent;border-radius:12px;cursor:pointer}

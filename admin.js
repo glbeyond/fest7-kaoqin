@@ -681,7 +681,8 @@ function renderEditModal() {
     '<label class="field"><span class="label">员工</span><select class="select" name="employeeId">' + empOpts + '<option value="__other__"' + (!s.employeeId ? " selected" : "") + ">其他</option></select></label>" +
     '<div class="grid-2"><label class="field"><span class="label">性质</span><select class="select" name="type">' + typeOpts + "</select></label>" +
     '<label class="field"><span class="label">状态</span><select class="select" name="status">' + statusOpts + "</select></label></div>" +
-    '<label class="field"><span class="label">日期</span><input class="input" name="date" type="date" value="' + esc(s.date) + '" required></label>' + extra + "</div>" +
+    '<label class="field"><span class="label">日期</span><input class="input" name="date" type="date" value="' + esc(s.date) + '" required></label>' + extra +
+    '<span class="err" id="edit-err" role="alert" hidden></span></div>' +
     '<div class="modal-f"><button type="button" class="btn btn-secondary" id="cancel-edit" data-act="edit-cancel">取消</button>' +
     '<button type="submit" class="btn btn-primary">' + I("check", "i-sm") + "保存</button></div></form></div>";
 }
@@ -1084,6 +1085,22 @@ function renderEmployees() {
 }
 
 /* ---------------- 数据备份与密码 ---------------- */
+/** 版本更新记录：数据来自 changelog.js（倒序，第一条为当前版本） */
+function changelogCard() {
+  var list = typeof CHANGELOG !== "undefined" ? CHANGELOG : [];
+  var rows = list.map(function (v, i) {
+    var meta = (v.date === "日期未记录" ? "日期未记录" : esc(v.date) + (v.note ? "（" + esc(v.note) + "）" : "")) +
+      (v.date === "日期未记录" && v.note ? " · " + esc(v.note) : "");
+    return '<li class="cl-item' + (i === 0 ? " cl-cur" : "") + '"><div class="cl-h"><span class="cl-v">' + esc(v.version) + "</span>" +
+      (i === 0 ? '<span class="cl-tag">当前版本</span>' : "") +
+      '<span class="cl-t">' + esc(v.title) + '</span><span class="cl-d">' + meta + "</span></div>" +
+      '<ul class="cl-ul">' + v.items.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></li>";
+  }).join("");
+  return '<div class="card data-card cl-card"><div class="card-h"><h2 class="card-t"><span class="ic-lg">' + I("history") + "</span>版本更新记录</h2></div>" +
+    '<div class="card-b"><ol class="cl-list" id="changelog">' + rows + "</ol>" +
+    '<p class="cl-note">V1–V11 的内容与日期整理自项目文件；无法确认的标为「日期未记录」。</p></div></div>';
+}
+
 function renderData() {
   return pageHead("数据备份与密码", "", "导出 / 导入全部业务数据，修改后台密码。", "") +
     '<div class="grid data-grid">' +
@@ -1098,6 +1115,7 @@ function renderData() {
     '<label class="field"><span class="label">新密码</span><input class="input" name="nw" type="password" autocomplete="new-password" required></label>' +
     '<label class="field"><span class="label">再次输入新密码</span><input class="input" name="nw2" type="password" autocomplete="new-password" required><span class="err" id="pw-err" hidden></span></label>' +
     '<div><button type="submit" class="btn btn-ink">' + I("shield-check", "i-sm") + "保存新密码</button></div></form></div>" +
+    changelogCard() +
     '<div class="card data-card"><div class="card-h"><h2 class="card-t"><span class="ic-lg">' + I("log-out") + "</span>会话</h2></div>" +
     '<div class="card-b form-stack"><p>会话保存在服务器缓存中，约 6 小时有效；在共用设备上用完请退出。</p>' +
     '<div><button type="button" class="btn btn-secondary" id="logout" data-act="logout">' + I("log-out", "i-sm") + "退出登录</button></div></div></div>" +
@@ -1660,6 +1678,28 @@ function readEditForm(form) {
   return out;
 }
 
+/** 与后端 adminUpdateSubmission 一致：只校验被改动的字段，返回中文提示或空字符串 */
+function editProblem(body) {
+  var cur = ui.editing || {};
+  var orig = ui.submissions.filter(function (x) { return x.id === cur.id; })[0] || cur;
+  var p = "";
+  if (body.date !== orig.date) p = dateProblem(body.date, "日期");
+  if (!p && body.type !== "custom") {
+    if (body.startTime && body.startTime !== orig.startTime) p = timeProblem(body.startTime, "开始时间", false);
+    if (!p && body.endTime && body.endTime !== orig.endTime) p = timeProblem(body.endTime, "结束时间", true);
+    if (!p && body.hoursMode === "direct" && body.hours > 0 && round2(body.hours) !== Number(orig.hours)) p = hoursProblem(round2(body.hours));
+  }
+  if (!p && body.type === "leave" && isWeekendISO(body.date) && (body.date !== orig.date || body.type !== orig.type)) p = MSG_NO_WEEKEND_LEAVE;
+  return p;
+}
+
+function showEditErr(msg) {
+  var el = document.getElementById("edit-err");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+
 function onSaveEdit(e) {
   e.preventDefault();
   var form = e.target;
@@ -1683,6 +1723,9 @@ function onSaveEdit(e) {
       body.hoursMode = "direct";
     }
   }
+  var problem = editProblem(body);
+  showEditErr(problem);
+  if (problem) { toast(problem, "err"); return; }
   withButtonBusy(btn, "保存中…", function () {
     return run("adminUpdateSubmission", getToken(), ui.editing.id, body).then(function () {
       toast("已保存", "ok");
@@ -1692,7 +1735,7 @@ function onSaveEdit(e) {
     });
   }).then(function () {
     renderIfIdle();
-  }).catch(function (err) { toast(err.message, "err"); });
+  }).catch(function (err) { showEditErr(err.message); toast(err.message, "err"); });
 }
 
 function renameEmp(id) {

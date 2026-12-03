@@ -117,6 +117,49 @@ function weekdayCN(dateStr) {
   return WEEK_CN[new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()];
 }
 
+/* ---------------- 输入校验（V13.1 · D1；规则与后端 Code.gs 保持一致，后端为准） ---------------- */
+var MAX_ENTRY_HOURS = 24;
+var MSG_NO_WEEKEND_LEAVE = "周六、周日不能请假";
+
+/** 是否真实存在的日期（YYYY-MM-DD；2026-02-30、2026-13-45 都不是） */
+function isRealDateISO(v) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof v === "string" ? v : "");
+  if (!m) return false;
+  var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  var dt = new Date(y, mo - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d;
+}
+
+/** 日期有问题时返回中文提示，否则返回空字符串 */
+function dateProblem(v, label) {
+  label = label || "日期";
+  if (v == null || v === "") return "请选择" + label;
+  if (!isRealDateISO(v)) return label + "无效：「" + v + "」不是真实日期，请使用 YYYY-MM-DD 格式（例如 2026-11-03）";
+  return "";
+}
+
+/** HH:MM（00:00–23:59）；isEnd 时另允许 24:00（表示午夜，仅用于结束时间） */
+function isValidTimeStr(v, isEnd) {
+  if (typeof v !== "string") return false;
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return true;
+  return !!isEnd && v === "24:00";
+}
+
+function timeProblem(v, label, isEnd) {
+  return isValidTimeStr(v, isEnd) ? "" : label + "无效：「" + v + "」，请使用 HH:MM 格式（00:00–23:59）";
+}
+
+function hoursProblem(h) {
+  return h > MAX_ENTRY_HOURS ? "单条申请最多 " + MAX_ENTRY_HOURS + " 小时，当前为 " + h + " 小时。请拆分为多条申请" : "";
+}
+
+function isWeekendISO(v) {
+  if (!isRealDateISO(v)) return false;
+  var p = v.split("-").map(Number);
+  var dow = new Date(p[0], p[1] - 1, p[2]).getDay();
+  return dow === 0 || dow === 6;
+}
+
 /** "2026-11-14T18:32:10" → "11-14 18:32"（withYear → "2026-11-14 18:32"） */
 function formatStamp(iso, withYear) {
   var s = String(iso || "").replace("T", " ");

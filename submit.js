@@ -116,6 +116,7 @@ function rulesHtml() {
     "<li>标准工时：08:45–13:00、14:00–18:15，每天 8.5 小时。</li>" +
     "<li>小时费率 = 月基本工资 ÷（当月工作日数 × 8.5）。</li>" +
     "<li>请假按小时费率扣款；加班一律按小时费率 × 1.2 计发（含周末与工作时段外）。</li>" +
+    "<li>周六、周日不能请假（日期区间请假自动跳过周末）；加班不受影响。单条申请最多 24 小时。</li>" +
     "<li>自定义可正可负：垫付报销、临时补贴为正；扣款为负。</li>" +
     "</ul>";
 }
@@ -128,7 +129,12 @@ function render() {
   if (state.step === "done" && state.justSubmitted) app.innerHTML = renderDone();
   else if (state.step === "form") app.innerHTML = renderForm();
   else app.innerHTML = renderHome();
-  if (state.step === "form") refreshPreview();
+  if (state.step === "form") { liveDateCheck(); refreshPreview(); }
+}
+
+function versionHtml() {
+  var v = typeof CHANGELOG !== "undefined" && CHANGELOG[0] ? CHANGELOG[0].version : "";
+  return v ? '<div class="m-ver">月结助手 ' + esc(v) + "</div>" : "";
 }
 
 function renderHome() {
@@ -154,7 +160,7 @@ function renderHome() {
     "</div>" +
     '<div class="card" style="margin-top:14px;overflow:hidden"><div class="m-note">' + I("info") + "<span>提交后状态为「待审批」，管理员通过后才计入当月工资结算。</span></div>" +
     '<details class="rules"><summary><span class="l">' + I("circle-help") + '计算规则说明</span><span class="chev">' + I("chevron-down", "i-sm") + "</span></summary>" + rulesHtml() + "</details></div>" +
-    '<footer class="m-foot"><a href="admin.html">' + I("shield-check", "i-xs") + "管理员入口</a></footer>" +
+    '<footer class="m-foot"><a href="admin.html">' + I("shield-check", "i-xs") + "管理员入口</a>" + versionHtml() + "</footer>" +
     "</main>";
 }
 
@@ -390,7 +396,10 @@ function validate() {
   var f = state.f;
   var e = {};
   if (f.otherName ? !f.employeeName.trim() : !f.employeeId) e.employee = f.otherName ? "请填写你的姓名" : "请选择你的姓名";
-  if (!f.date) e.date = "请选择日期";
+  var multi = state.type !== "custom" && state.hoursMode === "multi-day";
+  var dp = dateProblem(f.date, multi ? "开始日期" : "日期");
+  if (dp) e.date = dp;
+  else if (state.type === "leave" && state.hoursMode !== "multi-day" && isWeekendISO(f.date)) e.date = MSG_NO_WEEKEND_LEAVE;
   if (state.type === "custom") {
     var a = parseMoneyInput(f.amount);
     if (!String(f.amount).trim()) e.amount = "请填写金额";
@@ -400,13 +409,16 @@ function validate() {
     var h = Number(String(f.hours).replace(",", "."));
     if (String(f.hours).trim() === "") e.hours = "请填写小时数";
     else if (!isFinite(h) || h <= 0) e.hours = "小时数需大于 0";
-    else if (h > 24) e.hours = "单日不能超过 24 小时";
+    else if (hoursProblem(round2(h))) e.hours = hoursProblem(round2(h));
   } else if (state.hoursMode === "multi-day") {
     if (!f.endDate) e.endDate = "请选择结束日期";
+    else if (dateProblem(f.endDate, "结束日期")) e.endDate = dateProblem(f.endDate, "结束日期");
     else if (f.date && f.endDate < f.date) e.endDate = "结束日期不能早于开始日期";
     else if (state.preview.status !== "ok") e.endDate = state.preview.text || "所选区间内没有工作日";
   } else {
     if (!f.startTime || !f.endTime) e.time = "请填写开始和结束时间";
+    else if (timeProblem(f.startTime, "开始时间", false)) e.time = timeProblem(f.startTime, "开始时间", false);
+    else if (timeProblem(f.endTime, "结束时间", true)) e.time = timeProblem(f.endTime, "结束时间", true);
     else if (state.preview.status === "warn") e.time = "时长为 0，请调整时间";
   }
   return e;
@@ -526,6 +538,27 @@ function clearError(key) {
   });
 }
 
+/** 在字段下方即时显示错误（不重绘整个表单，不打断输入） */
+function setFieldError(key, msg) {
+  state.errors[key] = msg;
+  var inp = document.querySelector('#apply-form [name="' + key + '"]');
+  if (!inp) return;
+  inp.classList.add("invalid");
+  var old = document.getElementById("err-" + key);
+  if (old) old.remove();
+  var label = inp.closest("label");
+  if (label) label.insertAdjacentHTML("beforeend", errHtml(key));
+}
+
+/** 周六、周日不能请假（按时间段 / 直接填小时）：选到周末日期时立即提示；日期区间与加班不受影响 */
+function liveDateCheck() {
+  var f = state.f;
+  if (!f || state.step !== "form") return;
+  var bad = state.type === "leave" && state.hoursMode !== "multi-day" && isWeekendISO(f.date);
+  if (bad) { if (state.errors.date !== MSG_NO_WEEKEND_LEAVE) setFieldError("date", MSG_NO_WEEKEND_LEAVE); }
+  else if (state.errors.date === MSG_NO_WEEKEND_LEAVE) clearError("date");
+}
+
 /* ---------------- 事件（全部委托在 #app 上） ---------------- */
 function onClick(e) {
   var t = e.target.closest("[data-act],[data-mode],[data-quick],[data-sign]");
@@ -596,6 +629,7 @@ function onInput(e) {
     var wd = document.querySelector('[data-wd="' + n + '"]');
     if (wd) wd.textContent = weekdayCN(el.value);
     clearError(n === "startTime" || n === "endTime" ? "time" : n);
+    if (n === "date") liveDateCheck();
     if (n === "startTime" || n === "endTime") {
       var qm = quickMatch();
       Array.prototype.forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.classList.toggle("on", b.getAttribute("data-quick") === qm); });
