@@ -638,6 +638,20 @@ body.has-bbar .pwa-hint{bottom:calc(150px + env(safe-area-inset-bottom))}
 .mk-panel .mk-msg.bad{color:var(--red-600,#C62828)}
 .mk-panel .mk-msg.ok{color:#0F766E}
 .mk-panel .mk-msg.note{color:var(--color-text-2);font-weight:500}
+/* V13.7 员工端补班：表单横幅 + 结果页余额 */
+.mk-banner{display:flex;gap:8px;align-items:flex-start;margin-bottom:14px;padding:10px 12px;border-radius:12px;background:#E6F6F4;border:1px solid #BFE6E1;color:#0F766E;font-size:13px;line-height:1.5}
+.mk-banner>svg{flex:0 0 auto;margin-top:2px}
+.mk-bal{margin:14px 16px 0;padding:14px 16px;border:1px solid #BFE6E1;background:#F3FBFA}
+.mk-bal.over{border-color:var(--color-warning-border);background:var(--color-warning-bg)}
+.mk-bal.over .mk-bh{color:var(--amber-800)}
+.mk-bal .mk-bh{display:flex;align-items:center;gap:6px;font-weight:700;color:#0F766E;margin-bottom:6px}
+.mk-bal .mk-bt{font-size:13.5px;line-height:1.65;color:var(--color-text-2);margin:0}
+.mk-bal .mk-bt b{color:var(--color-text-1,#111)}
+.mk-bal .mk-msg{margin:8px 0 0;font-size:13px;font-weight:650;display:flex;gap:6px;align-items:flex-start;line-height:1.5}
+.mk-bal .mk-msg>svg{flex:0 0 auto;margin-top:2px}
+.mk-bal .mk-msg.bad{color:var(--red-600,#C62828)}
+.mk-bal .mk-msg.ok{color:#0F766E}
+.mk-bal .mk-msg.note{color:var(--color-text-2);font-weight:500}
 .ap-refused{margin-top:10px}
 .m-note{display:flex;gap:10px;padding:14px 16px;font-size:13px;color:var(--color-text-2);line-height:1.5;align-items:flex-start}
 .m-note>svg{color:var(--color-info);margin-top:1px}

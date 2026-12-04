@@ -1,5 +1,7 @@
 /* FEST7 月结助手 · 员工提交页（v2 “FEST7 Ledger” 界面）
  * 流程：首页选类型 → 分步表单 → 提交前摘要 → 成功回执。提交接口与字段保持不变。
+ * V13.7：新增「补班」（×1.0，只能按时间段、同一天；默认 18:15–20:15）；时段预览附 windowProblem 即时提示；
+ * 补班提交成功后结果页显示后端返回的本人当月余额（只有补班结果带 balance）。
  */
 var EMP_CACHE_KEY = "fest7_employees_cache";
 var LAST_EMP_KEY = "fest7_last_employee";
@@ -39,8 +41,8 @@ function freshForm(type, keepEmp) {
     employeeName: keepEmp ? prev.employeeName || "" : "",
     date: todayISO(),
     endDate: todayISO(),
-    startTime: type === "overtime" ? "18:15" : "08:45",
-    endTime: type === "overtime" ? "20:15" : "13:00",
+    startTime: type === "overtime" || type === "makeup" ? "18:15" : "08:45",
+    endTime: type === "overtime" || type === "makeup" ? "20:15" : "13:00",
     hours: "",
     amount: "",
     sign: 1,
@@ -116,8 +118,10 @@ function rulesHtml() {
     "<li>工作日为周一至周五；若法定假日落在工作日，仍按普通工作日计算。</li>" +
     "<li>标准工时：08:45–13:00、14:00–18:15，每天 8.5 小时。</li>" +
     "<li>小时费率 = 月基本工资 ÷（当月工作日数 × 8.5）。</li>" +
-    "<li>请假按小时费率扣款；加班一律按小时费率 × 1.2 计发（含周末与工作时段外）。</li>" +
-    "<li>周六、周日不能请假（日期区间请假自动跳过周末）；加班不受影响。单条申请最多 24 小时。</li>" +
+    "<li>请假按小时费率扣款；加班一律按小时费率 × 1.2 计发（含周末与工作时段外）；补班 ×1.0，补班时长不扣午休。</li>" +
+    "<li>补班用来补回当月已批准的请假：只能按时间段填写同一天；工作日只能在 08:45 之前、13:00–14:00 午休或 18:15 之后，周末全天可补。" +
+    "每月补班合计不能超过当月已批准的请假时长，超出部分无法按补班批准。</li>" +
+    "<li>周六、周日不能请假（日期区间请假自动跳过周末）；加班与补班不受影响。单条申请最多 24 小时。</li>" +
     "<li>自定义可正可负：垫付报销、临时补贴为正；扣款为负。</li>" +
     "</ul>";
 }
@@ -149,13 +153,14 @@ function renderHome() {
   }
   return '<header class="m-hero"><div class="deco"><i></i><i></i><i></i></div><div class="in">' +
     (state.refreshing ? '<span class="sync-mini" id="sync-mini"><span class="dot"></span>更新名单…</span>' : "") +
-    '<img src="logo-white.png" alt="FEST7 Express" width="85" height="38"><h1>月结助手</h1><p>请假 · 加班 · 费用登记，无需登录</p></div></header>' +
+    '<img src="logo-white.png" alt="FEST7 Express" width="85" height="38"><h1>月结助手</h1><p>请假 · 补班 · 加班 · 费用登记，无需登录</p></div></header>' +
     '<main class="m-body">' +
     '<div class="card today"><div class="d"><b class="num">' + Number(t.slice(8)) + "</b><span>" + Number(t.slice(5, 7)) + "月</span></div>" +
     '<div><div class="t1">今天 ' + wd + " · " + (weekend ? "周末" : "工作日") + '</div><div class="t2">标准工时 08:45–13:00 · 14:00–18:15</div></div></div>' +
     '<h2 class="m-sec"><span class="echo" style="color:var(--color-primary)"></span>选择要提交的申请</h2>' +
     '<div class="tiles">' +
     tile("leave", "请假", "按时间段、小时或日期区间 · 按小时费率扣款") +
+    tile("makeup", "补班", "按小时费率 × 1.0 计发，不享受加班加成") +
     tile("overtime", "加班", "含周末与 18:15 之后 · 一律按费率 ×1.2") +
     tile("custom", "自定义费用", "垫付报销、临时补贴或工资扣款") +
     "</div>" +
@@ -203,7 +208,8 @@ function renderForm() {
   var type = state.type;
   var mode = state.hoursMode;
   var isCustom = type === "custom";
-  var title = { leave: "请假申请", overtime: "加班申请", custom: "自定义费用" }[type];
+  var title = { leave: "请假申请", overtime: "加班申请", custom: "自定义费用", makeup: "补班申请" }[type];
+  var isMakeup = type === "makeup";
 
   var who = '<section class="card fcard"><div class="fh"><span class="n">1</span>申请人</div>' +
     (f.otherName ?
@@ -225,9 +231,14 @@ function renderForm() {
   } else {
     var modes = [["range", "按时间段"], ["direct", "直接填小时"]];
     if (type === "leave") modes.push(["multi-day", "日期区间"]);
-    when += '<div class="seg" role="tablist" id="mode-seg" style="margin-bottom:14px">' + modes.map(function (m) {
-      return '<button type="button" role="tab" aria-selected="' + (m[0] === mode) + '" class="' + (m[0] === mode ? "on" : "") + '" data-mode="' + m[0] + '">' + m[1] + "</button>";
-    }).join("") + "</div>";
+    if (isMakeup) {
+      // 补班：只能按时间段、同一天（后端同样只接受 range）
+      when += '<div class="mk-banner" id="mk-banner">' + I("calendar-check", "i-sm") + "<span><b>按小时费率 × 1.0 计发</b>，不享受加班 ×1.2 加成；按实际时长计算，不扣午休。</span></div>";
+    } else {
+      when += '<div class="seg" role="tablist" id="mode-seg" style="margin-bottom:14px">' + modes.map(function (m) {
+        return '<button type="button" role="tab" aria-selected="' + (m[0] === mode) + '" class="' + (m[0] === mode ? "on" : "") + '" data-mode="' + m[0] + '">' + m[1] + "</button>";
+      }).join("") + "</div>";
+    }
     if (mode === "multi-day") {
       when += '<div class="timepair">' + dateField("date", "开始日期", f.date) + '<span class="to">' + I("arrow-right", "i-sm") + "</span>" + dateField("endDate", "结束日期", f.endDate) + "</div>" +
         previewBoxHtml() + '<p class="hint" style="margin-top:8px">只计算区间内的工作日（周一至周五），每天 8.5 小时。</p>';
@@ -244,7 +255,9 @@ function renderForm() {
           '<span class="to">' + I("arrow-right", "i-sm") + "</span>" +
           '<label class="field"><span class="label">结束 <span class="req">*</span></span><input class="input num' + (state.errors.time ? " invalid" : "") + '" name="endTime" type="time" step="300" value="' + esc(f.endTime) + '"></label></div>' +
           errHtml("time") + (type === "leave" ? quick : "") + previewBoxHtml() +
-          '<p class="hint" style="margin-top:8px">' + (type === "leave" ? "只计算落在 08:45–13:00 与 14:00–18:15 内的时间，午休不计。" : "按实际起止时间计算，可跨越 18:15 之后，或在周末。") + "</p>";
+          '<p class="hint" style="margin-top:8px"' + (isMakeup ? " data-mk-slots" : "") + ">" + (type === "leave" ? "只计算落在 08:45–13:00 与 14:00–18:15 内的时间，午休不计。" :
+            isMakeup ? "可补时段：工作日 08:45 之前、13:00–14:00 午休或 18:15 之后（整段须在同一时段内）；周六、周日全天可补。按实际时长计算，不扣午休。" :
+            "按实际起止时间计算，可跨越 18:15 之后，或在周末。") + "</p>";
       } else {
         when += '<label class="field gap"><span class="label">小时数 <span class="req">*</span></span><span class="input-lead"><span class="lead">' + I("clock") + '</span>' +
           '<input class="input num' + (state.errors.hours ? " invalid" : "") + '" name="hours" id="hours-in" inputmode="decimal" placeholder="例如 2.5" autocomplete="off" value="' + esc(f.hours) + '"><span class="trail hint">小时</span></span>' + errHtml("hours") + "</label>" +
@@ -258,7 +271,7 @@ function renderForm() {
   var noteReq = isCustom;
   var note = '<section class="card fcard"><div class="fh"><span class="n">3</span>说明' + (noteReq ? "" : '<span class="opt">（选填）</span>') + "</div>" +
     '<label class="field"><span class="label sr-only">说明</span><textarea class="textarea' + (state.errors.note ? " invalid" : "") + '" name="note" id="note-in" maxlength="200" rows="3" placeholder="' +
-    (isCustom ? "例如：垫付快递费 3 月 12 日，附发票" : type === "leave" ? "例如：看病、家里有事" : "例如：月底盘点") + '">' + esc(f.note) + "</textarea>" +
+    (isCustom ? "例如：垫付快递费 3 月 12 日，附发票" : type === "leave" ? "例如：看病、家里有事" : isMakeup ? "例如：补回 12 月 3 日上午的请假" : "例如：月底盘点") + '">' + esc(f.note) + "</textarea>" +
     errHtml("note") + '<span class="counter hint num" id="note-count">' + f.note.length + " / 200</span></label></section>";
 
   return '<header class="appbar"><div class="in"><button type="button" class="back" data-act="home" aria-label="返回">' + I("arrow-left") + "</button>" +
@@ -312,8 +325,9 @@ function renderSheet() {
     [state.hoursMode === "multi-day" && type !== "custom" ? "日期区间" : "日期", '<span class="num">' + esc(state.hoursMode === "multi-day" && type !== "custom" ? f.date + " → " + f.endDate : f.date + " " + weekdayCN(f.date)) + "</span>"]
   ];
   if (type !== "custom") rows.push(["时段", '<span class="num">' + esc(timeText()) + "</span>"]);
-  var big = type === "custom" ? ["金额", moneyHtml(q.amount, { sign: true })] : [type === "leave" ? "请假时长" : "加班时长", '<span class="num" style="font-size:20px">' + formatHours(q.hours) + " 小时</span>"];
-  var effect = type === "leave" ? "按小时费率从工资中扣除" : type === "overtime" ? "按小时费率 × 1.2 计发" : (q.amount < 0 ? "从工资中扣除" : "随工资一起发放");
+  var big = type === "custom" ? ["金额", moneyHtml(q.amount, { sign: true })] : [type === "leave" ? "请假时长" : type === "makeup" ? "补班时长" : "加班时长", '<span class="num" style="font-size:20px">' + formatHours(q.hours) + " 小时</span>"];
+  var effect = type === "leave" ? "按小时费率从工资中扣除" : type === "overtime" ? "按小时费率 × 1.2 计发" :
+    type === "makeup" ? "按小时费率 × 1.0 计发（不享受加班加成）；当月补班合计超过已批准请假的部分无法批准" : (q.amount < 0 ? "从工资中扣除" : "随工资一起发放");
   return '<div class="sheet-bg" id="sheet-bg" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
     '<div class="grab"></div><div class="sh-h"><h3 id="sheet-title">确认提交</h3><span class="tag tag-pending">' + I("hourglass", "i-xs") + "提交后：待审批</span></div>" +
     '<div class="sum-list">' + rows.map(function (r) { return '<div class="sr"><span>' + r[0] + "</span><b>" + r[1] + "</b></div>"; }).join("") +
@@ -323,6 +337,27 @@ function renderSheet() {
     '<div class="sh-btns"><button type="button" class="btn btn-secondary btn-lg" data-act="sheet-close">' + I("pencil", "i-sm") + "返回修改</button>" +
     '<button type="button" class="btn btn-primary btn-lg" id="submit-btn" data-act="submit">' + I("send", "i-sm") + "确认提交</button></div>" +
     "</div></div>";
+}
+
+/** V13.7：补班提交成功后的本人当月余额（数据来自 submitApplication 返回的 balance，其他地方不显示） */
+function balanceHtml(b) {
+  var h = function (v) { return '<b class="num">' + formatHours(Number(v) || 0) + "</b> 小时"; };
+  var remain = Math.max(0, Number(b.remainingHours) || 0);
+  var over = Number(b.overBy) || 0;
+  var noLeave = !(Number(b.approvedLeaveHours) > 0);
+  var msg;
+  if (over > 0) {
+    msg = '<p class="mk-msg bad" data-bal-over>' + I("triangle-alert", "i-xs") + "<span>" +
+      (noLeave ? "本月还没有已批准的请假，" : "") + "超出 <b class=\"num\">" + formatHours(over) + "</b> 小时，超出部分无法按补班批准，请联系管理员。" +
+      (noLeave ? "如请假还在审批中，批准后才可补班。" : "") + "</span></p>";
+  } else if (remain === 0) {
+    msg = '<p class="mk-msg note" data-bal-zero>' + I("info", "i-xs") + "<span>本月可补时长已全部用完（含本条）。</span></p>";
+  } else {
+    msg = '<p class="mk-msg ok" data-bal-ok>' + I("circle-check", "i-xs") + "<span>余额足够，等待管理员审批。</span></p>";
+  }
+  return '<div class="card mk-bal' + (over > 0 ? " over" : "") + '" id="mk-balance"><div class="mk-bh">' + I("calendar-check", "i-sm") + esc(formatMonthCN(b.month)) + " 补班余额</div>" +
+    '<p class="mk-bt" data-bal-text>本月已批准请假 ' + h(b.approvedLeaveHours) + "、已批准补班 " + h(b.approvedMakeupHours) +
+    "、待审批补班（含本条）" + h(b.pendingMakeupHours) + "、剩余可补 " + h(remain) + "。</p>" + msg + "</div>";
 }
 
 function renderDone() {
@@ -335,6 +370,7 @@ function renderDone() {
     '<div class="rr"><span>' + typeHtml(r.type) + "</span><b class=\"num\">" + esc(r.when) + "</b></div>" +
     '<div class="rr"><span>' + (r.type === "custom" ? "金额" : "时长") + "</span><b>" + r.qty + "</b></div>" +
     '<div class="rr"><span>提交时间</span><b class="num">' + esc(r.at) + "</b></div></div>" +
+    (r.type === "makeup" && r.balance ? balanceHtml(r.balance) : "") +
     '<div class="done-btns"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="again">' + I("plus") + "再提交一笔" + esc(TYPE_LABEL[r.type]) + "</button>" +
     '<button type="button" class="btn btn-secondary btn-lg btn-block" data-act="home">' + I("house") + "返回首页</button></div>" +
     '<p class="hint" style="text-align:center;margin-top:16px">如需修改或撤回，请联系管理员。</p></div>';
@@ -367,6 +403,7 @@ function refreshPreview() {
   } else {
     if (!f.startTime || !f.endTime) { setPreview({ status: "wait", hours: 0, days: [], text: "请填写开始和结束时间" }); return Promise.resolve(); }
     req = { type: state.type, startTime: f.startTime, endTime: f.endTime };
+    if (state.type === "makeup") req.date = f.date; // V13.7：后端据日期返回 windowProblem
   }
   if (state.preview.status !== "ok") setPreview({ status: "wait", hours: 0, days: [], text: "正在计算时长…" });
   return run("previewHours", req).then(function (data) {
@@ -374,12 +411,17 @@ function refreshPreview() {
     if (state.hoursMode === "multi-day") {
       if (!data.days || !data.days.length) setPreview({ status: "warn", hours: 0, days: [], text: "所选区间内没有工作日（周一至周五）。" });
       else setPreview({ status: "ok", hours: data.hours, days: data.days, text: "将生成 " + data.days.length + " 条全天请假（每天 8.5 小时）" });
+    } else if (state.type === "makeup" && data.hours <= 0) {
+      setPreview({ status: "warn", hours: 0, days: [], text: "补班的结束时间必须晚于开始时间（同一天内）。" });
+    } else if (state.type === "makeup" && data.windowProblem) {
+      setPreview({ status: "warn", hours: data.hours, days: [], windowProblem: data.windowProblem,
+        text: data.windowProblem + "。工作日 08:45–13:00 / 14:00–18:15 是正常上班时间，不能算作补班。" });
     } else if (data.hours <= 0) {
       setPreview({ status: "warn", hours: 0, days: [], text: state.type === "overtime"
         ? "自动计算时长为 0 小时。请检查结束时间是否晚于开始时间（午休 13:00–14:00 不计入）。"
         : "自动计算时长为 0 小时。请假只统计 08:45–13:00、14:00–18:15；或改用直接填写 / 按日期区间。" });
     } else {
-      setPreview({ status: "ok", hours: data.hours, days: [], text: "自动计算时长 · " + f.startTime + "–" + f.endTime + (state.type === "overtime" ? " · 按 ×1.2 计发" : " · 午休不计") });
+      setPreview({ status: "ok", hours: data.hours, days: [], text: "自动计算时长 · " + f.startTime + "–" + f.endTime + (state.type === "overtime" ? " · 按 ×1.2 计发" : state.type === "makeup" ? " · 按 ×1.0 计发，不扣午休" : " · 午休不计") });
     }
   }).catch(function (err) {
     if (seq !== previewSeq) return;
@@ -420,6 +462,8 @@ function validate() {
     if (!f.startTime || !f.endTime) e.time = "请填写开始和结束时间";
     else if (timeProblem(f.startTime, "开始时间", false)) e.time = timeProblem(f.startTime, "开始时间", false);
     else if (timeProblem(f.endTime, "结束时间", true)) e.time = timeProblem(f.endTime, "结束时间", true);
+    else if (state.type === "makeup" && f.endTime <= f.startTime) e.time = "补班的结束时间必须晚于开始时间（同一天内）";
+    else if (state.type === "makeup" && state.preview.status === "warn") e.time = state.preview.windowProblem ? state.preview.windowProblem : (state.preview.text || "请调整补班时间");
     else if (state.preview.status === "warn") e.time = "时长为 0，请调整时间";
   }
   return e;
@@ -505,7 +549,8 @@ function submitNow(btn) {
       state.justSubmitted = {
         count: n, type: state.type, name: name, when: when,
         qty: state.type === "custom" ? moneyHtml(payload.amount, { sign: true }) : formatHours(q.hours) + " 小时",
-        at: localStamp()
+        at: localStamp(),
+        balance: state.type === "makeup" && result.balance ? result.balance : null
       };
       // result.duplicate：之前的提交其实已成功（只是响应没收到），按成功处理，文案与普通成功一致
       toast(n > 1 ? "已提交 " + n + " 条请假，等待审批" : "已提交，等待审批", "ok");
@@ -655,7 +700,7 @@ function onInput(e) {
       var qm = quickMatch();
       Array.prototype.forEach.call(document.querySelectorAll("[data-quick]"), function (b) { b.classList.toggle("on", b.getAttribute("data-quick") === qm); });
     }
-    if (n !== "date" || state.hoursMode === "multi-day") schedulePreview();
+    if (n !== "date" || state.hoursMode === "multi-day" || state.type === "makeup") schedulePreview();
   }
   updateBbar();
 }
