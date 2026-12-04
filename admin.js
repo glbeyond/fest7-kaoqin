@@ -7,6 +7,19 @@ var BOOT_CACHE_KEY = "fest7_admin_bootstrap";
 var HIDE_MONEY_KEY = "fest7_hide_money";
 var UNDO_MS = 5000;
 
+/* V13.3：所有管理接口调用统一检查登录状态。会话失效（过期 / 改密 / 超过 12 小时）回到登录页并说明原因；
+ * 仍是默认密码时后端只放行改密码，这里切到「设置新密码」页。 */
+var RE_EXPIRED = /登录已过期|请先登录/;
+var RE_MUST_CHANGE = /需要修改密码/;
+var runApi = run;
+run = function (name) {
+  var p = runApi.apply(null, arguments);
+  if (/^admin/.test(name) && name !== "adminLogin" && name !== "adminMe") {
+    p = p.catch(function (err) { noteAuthError(err); throw err; });
+  }
+  return p;
+};
+
 function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
 function setToken(t) {
   if (t) sessionStorage.setItem(TOKEN_KEY, t);
@@ -24,6 +37,9 @@ var ui = {
   selectedEmpId: null,
   csvDraft: "",
   loginError: "",
+  loginNotice: null,
+  mustChange: false,
+  forceError: "",
   editing: null,
   refreshing: false,
   pendingRender: false,
@@ -132,14 +148,27 @@ function refreshInBackground() {
 }
 
 function handleExpired(err) {
-  var expired = /登录已过期|请先登录/.test((err && err.message) || "");
+  var expired = RE_EXPIRED.test((err && err.message) || "");
   if (!expired) return false;
   setToken("");
   clearBootstrapCache();
   ui.authed = false;
-  toast(err.message, "err");
+  ui.mustChange = false;
+  ui.slip = null;
+  ui.loginError = "";
+  ui.loginNotice = { kind: "expired", text: err.message };
   render();
   return true;
+}
+
+/** 管理接口失败时统一处理登录相关错误；其他错误交给各调用处提示。 */
+function noteAuthError(err) {
+  var msg = (err && err.message) || "";
+  if (RE_MUST_CHANGE.test(msg)) {
+    if (!ui.mustChange) { ui.mustChange = true; ui.authed = true; render(); }
+    return;
+  }
+  handleExpired(err);
 }
 
 function renderIfIdle() {
@@ -251,15 +280,44 @@ function loadingCard(text) {
 }
 
 /* ---------------- 登录 ---------------- */
+function loginNoticeHtml() {
+  var n = ui.loginNotice;
+  if (!n) return "";
+  return '<div class="login-notice ' + esc(n.kind || "info") + '" role="alert">' + I(n.kind === "expired" ? "history" : "info", "i-sm") + "<span>" + esc(n.text) + "</span></div>";
+}
+
+/* V13.3：用默认（或被重置的）密码登录后，必须先设置新密码才能进入后台 */
+function renderForceChange() {
+  return '<div class="login-page">' +
+    '<section class="login-brand"><div class="deco"><i></i><i></i><i></i></div>' +
+    '<div><img src="logo-white.png" alt="FEST7 Express" width="116" height="52"><h1>月结助手 · 管理后台</h1>' +
+    "<p>为了账户安全，请先设置自己的后台密码。</p></div>" +
+    '<div class="lb-foot">新密码至少 8 位 · 设置后其他设备上的登录会失效</div></section>' +
+    '<main class="login-main"><div class="card login-card">' +
+    "<h2>请先设置新密码</h2>" +
+    '<p class="sub">你正在使用默认（或已被重置）的密码。设置新密码之前不能使用后台。</p>' +
+    '<form id="force-form" novalidate>' +
+    '<label class="field"><span class="label">当前密码</span><span class="input-lead"><span class="lead">' + I("key-round", "i-sm") + "</span>" +
+    '<input class="input" name="old" type="password" autocomplete="current-password" required autofocus></span><span class="hint">刚才登录时输入的密码</span></label>' +
+    '<label class="field"><span class="label">新密码（至少 8 位）</span><span class="input-lead"><span class="lead">' + I("shield-check", "i-sm") + "</span>" +
+    '<input class="input" name="nw" type="password" autocomplete="new-password" minlength="8" required></span></label>' +
+    '<label class="field"><span class="label">再次输入新密码</span><span class="input-lead"><span class="lead">' + I("shield-check", "i-sm") + "</span>" +
+    '<input class="input' + (ui.forceError ? " invalid" : "") + '" name="nw2" type="password" autocomplete="new-password" required></span>' +
+    (ui.forceError ? '<span class="err" id="force-err" role="alert">' + I("circle-alert", "i-xs") + esc(ui.forceError) + "</span>" : "") + "</label>" +
+    '<button type="submit" class="btn btn-primary btn-lg btn-block">' + I("check", "i-sm") + "保存并进入后台</button></form>" +
+    '<div class="back"><a href="#" id="force-logout">' + I("log-out", "i-xs") + "退出登录</a></div>" +
+    "</div></main></div>";
+}
+
 function renderLogin() {
   return '<div class="login-page">' +
     '<section class="login-brand"><div class="deco"><i></i><i></i><i></i></div>' +
     '<div><img src="logo-white.png" alt="FEST7 Express" width="116" height="52"><h1>月结助手 · 管理后台</h1>' +
     "<p>审批员工申请，维护每月基本工资，完成银行卡与现金的月度结算。</p></div>" +
-    '<div class="lb-foot">数据保存在公司 Google 表格中 · 会话约 6 小时有效</div></section>' +
+    '<div class="lb-foot">数据保存在公司 Google 表格中 · 登录最长 12 小时有效</div></section>' +
     '<main class="login-main"><div class="card login-card">' +
     "<h2>管理员登录</h2>" +
-    '<p class="sub">请输入后台密码。会话保存在服务器缓存中，使用页面内令牌校验。</p>' +
+    '<p class="sub">请输入后台密码。会话最长 12 小时有效；修改密码后其他设备需要重新登录。</p>' + loginNoticeHtml() +
     '<form id="login-form" novalidate>' +
     '<label class="field"><span class="label">密码</span>' +
     '<span class="input-lead"><span class="lead">' + I("key-round", "i-sm") + "</span>" +
@@ -279,6 +337,13 @@ function render() {
     document.body.classList.remove("has-bbar", "nav-open");
     app.innerHTML = renderLogin();
     document.getElementById("login-form").addEventListener("submit", onLogin);
+    return;
+  }
+  if (ui.mustChange) {
+    document.body.classList.remove("has-bbar", "nav-open");
+    app.innerHTML = renderForceChange();
+    document.getElementById("force-form").addEventListener("submit", onForceChange);
+    document.getElementById("force-logout").addEventListener("click", function (ev) { ev.preventDefault(); run("adminLogout", getToken()).then(resetSession, resetSession); });
     return;
   }
   // 记住搜索框焦点与光标，重绘后恢复
@@ -1100,14 +1165,14 @@ function renderEmployees() {
   var a = ui.addEmp;
   var addCard = '<div class="card"><div class="card-h"><h2 class="card-t">' + I("user-plus", "i-sm") + "添加员工</h2></div>" +
     '<form class="card-b form-stack" id="add-emp-form" novalidate>' +
-    '<label class="field"><span class="label">姓名 <span class="req">*</span></span><input class="input' + (a.error ? " invalid" : "") + '" name="name" maxlength="40" placeholder="例如 Marco" value="' + esc(a.name) + '" autocomplete="off">' +
+    '<label class="field"><span class="label">姓名 <span class="req">*</span></span><input class="input' + (a.error ? " invalid" : "") + '" name="name" maxlength="40" placeholder="员工姓名" value="' + esc(a.name) + '" autocomplete="off">' +
     (a.error ? '<span class="err">' + I("circle-alert", "i-xs") + esc(a.error) + "</span>" : "") + "</label>" +
     '<label class="field"><span class="label">月基本工资 <span class="req">*</span></span><span class="input-lead"><span class="lead">€</span><input class="input num' + (a.baseError ? " invalid" : "") + '" name="base" inputmode="decimal" placeholder="0.00" value="' + esc(a.base) + '" autocomplete="off"></span>' +
     (a.baseError ? '<span class="err">' + I("circle-alert", "i-xs") + esc(a.baseError) + "</span>" : '<span class="hint">写入 ' + esc(formatMonthCN(ui.month)) + "；之后月份自动沿用</span>") + "</label>" +
     '<button type="submit" class="btn btn-primary" id="add-emp">' + I("plus", "i-sm") + "添加员工</button></form></div>";
   var csvCard = '<div class="card"><div class="card-h"><h2 class="card-t">' + I("file-spreadsheet", "i-sm") + "批量导入基本工资</h2></div>" +
     '<div class="card-b form-stack"><p class="hint">每行「姓名,基本工资」，按姓名匹配已有员工；未匹配到的姓名会新增；已停用员工会跳过。</p>' +
-    '<textarea id="csv-paste" class="textarea csv-area" placeholder="Tino,2400&#10;小杨,2200" aria-label="粘贴 CSV">' + esc(ui.csvDraft || "") + "</textarea>" +
+    '<textarea id="csv-paste" class="textarea csv-area" placeholder="员工甲,2000&#10;员工乙,1800" aria-label="粘贴 CSV">' + esc(ui.csvDraft || "") + "</textarea>" +
     '<div class="actions"><button type="button" class="btn btn-secondary btn-sm" id="import-csv"' + (locked ? " disabled" : "") + ">" + I("upload", "i-sm") + "导入到 " + Number(ui.month.slice(5)) + " 月</button>" +
     '<button type="button" class="btn btn-ghost btn-sm" id="copy-prev"' + (locked ? " disabled" : "") + ">" + I("history", "i-sm") + "从上月复制</button></div></div></div>";
   return head +
@@ -1144,12 +1209,12 @@ function renderData() {
     '<div class="card data-card"><div class="card-h"><h2 class="card-t"><span class="ic-lg ink">' + I("key-round") + "</span>修改后台密码</h2></div>" +
     '<form id="pw-form" class="card-b form-stack" novalidate>' +
     '<label class="field"><span class="label">当前密码</span><input class="input" name="old" type="password" autocomplete="current-password" required></label>' +
-    '<label class="field"><span class="label">新密码</span><input class="input" name="nw" type="password" autocomplete="new-password" required></label>' +
+    '<label class="field"><span class="label">新密码（至少 8 位）</span><input class="input" name="nw" type="password" autocomplete="new-password" minlength="8" required></label>' +
     '<label class="field"><span class="label">再次输入新密码</span><input class="input" name="nw2" type="password" autocomplete="new-password" required><span class="err" id="pw-err" hidden></span></label>' +
     '<div><button type="submit" class="btn btn-ink">' + I("shield-check", "i-sm") + "保存新密码</button></div></form></div>" +
     changelogCard() +
     '<div class="card data-card"><div class="card-h"><h2 class="card-t"><span class="ic-lg">' + I("log-out") + "</span>会话</h2></div>" +
-    '<div class="card-b form-stack"><p>会话保存在服务器缓存中，约 6 小时有效；在共用设备上用完请退出。</p>' +
+    '<div class="card-b form-stack"><p>登录最长 12 小时有效（6 小时无操作也会退出）；修改密码后所有设备都要重新登录。在共用设备上用完请退出。</p>' +
     '<div><button type="button" class="btn btn-secondary" id="logout" data-act="logout">' + I("log-out", "i-sm") + "退出登录</button></div></div></div>" +
     "</div>";
 }
@@ -1929,18 +1994,61 @@ function onChangePassword(e) {
   var nw = form.querySelector("[name=nw]").value;
   var nw2 = form.querySelector("[name=nw2]").value;
   var errEl = document.getElementById("pw-err");
-  var msg = !oldPw || !nw ? "请填写当前密码与新密码" : nw !== nw2 ? "两次输入的新密码不一致" : "";
+  var msg = !oldPw || !nw ? "请填写当前密码与新密码" : nw.length < 8 ? "新密码至少 8 位" : nw !== nw2 ? "两次输入的新密码不一致" : "";
   if (errEl) { errEl.hidden = !msg; errEl.innerHTML = msg ? I("circle-alert", "i-xs") + esc(msg) : ""; }
   if (msg) return;
   var btn = form.querySelector('button[type="submit"]');
   withButtonBusy(btn, "保存中…", function () {
     return run("adminChangePassword", getToken(), oldPw, nw)
-      .then(function () { toast("密码已更新", "ok"); form.reset(); });
-  }).catch(function (err) { toast(err.message, "err"); });
+      .then(function (res) {
+        if (res && res.token) setToken(res.token); // 改密后旧令牌全部失效，换成服务端签发的新令牌
+        toast("密码已更新，其他设备上的登录已失效", "ok");
+        form.reset();
+        if (errEl) { errEl.hidden = true; errEl.innerHTML = ""; }
+      });
+  }).catch(function (err) {
+    if (errEl) { errEl.hidden = false; errEl.innerHTML = I("circle-alert", "i-xs") + esc(err.message); }
+    toast(err.message, "err");
+  });
+}
+
+/* V13.3：默认密码登录后的「设置新密码」 */
+function onForceChange(e) {
+  e.preventDefault();
+  var form = e.target;
+  var oldPw = form.querySelector("[name=old]").value;
+  var nw = form.querySelector("[name=nw]").value;
+  var nw2 = form.querySelector("[name=nw2]").value;
+  var msg = !oldPw ? "请输入当前密码" : !nw ? "请输入新密码" : nw.length < 8 ? "新密码至少 8 位" : nw !== nw2 ? "两次输入的新密码不一致" : nw === oldPw ? "新密码不能与当前密码相同" : "";
+  ui.forceError = msg;
+  if (msg) { render(); return; }
+  var btn = form.querySelector('button[type="submit"]');
+  withButtonBusy(btn, "保存中…", function () {
+    return run("adminChangePassword", getToken(), oldPw, nw).then(function (res) {
+      if (res && res.token) setToken(res.token);
+      ui.mustChange = false;
+      ui.forceError = "";
+      ui.refreshing = true;
+      toast("密码已更新", "ok");
+      render();
+      return loadAll();
+    });
+  }).then(function () {
+    ui.refreshing = false;
+    render();
+  }).catch(function (err) {
+    if (!ui.authed) return; // 已回到登录页
+    ui.forceError = err.message;
+    ui.refreshing = false;
+    render();
+  });
 }
 
 function resetSession() {
   setToken("");
+  ui.mustChange = false;
+  ui.forceError = "";
+  ui.loginNotice = null;
   clearBootstrapCache();
   ui.authed = false;
   ui.slip = null;
@@ -1968,10 +2076,18 @@ function onLogin(e) {
     return;
   }
   ui.loginError = "";
+  ui.loginNotice = null;
   withButtonBusy(btn, "登录中…", function () {
     return run("adminLogin", password).then(function (res) {
       setToken(res.token);
       ui.authed = true;
+      if (res.mustChange) { // 默认密码：先去设置新密码，不加载任何数据
+        ui.mustChange = true;
+        ui.forceError = "";
+        ui.refreshing = false;
+        render();
+        return null;
+      }
       ui.refreshing = true;
       var cached = readBootstrapCache(ui.month);
       if (cached) applyBootstrap(cached);
@@ -1989,8 +2105,8 @@ function onLogin(e) {
       render();
       return;
     }
-    ui.loginError = err.message;
     ui.authed = false;
+    ui.loginError = err.message;
     toast(err.message, "err");
     render();
   });
@@ -2034,6 +2150,14 @@ function boot() {
     ui.authed = !!me.authenticated;
     if (!ui.authed) {
       setToken("");
+      clearBootstrapCache();
+      ui.refreshing = false;
+      ui.loginNotice = me.reason ? { kind: "expired", text: me.reason } : null;
+      render();
+      return;
+    }
+    if (me.mustChange) {
+      ui.mustChange = true;
       ui.refreshing = false;
       render();
       return;
@@ -2043,13 +2167,14 @@ function boot() {
     updateSyncChip();
     return loadAll();
   }).then(function () {
-    if (!ui.authed) return;
+    if (!ui.authed || ui.mustChange) return;
     ui.refreshing = false;
     render();
   }).catch(function (err) {
     ui.refreshing = false;
     ui.syncError = true;
     setRefreshing(false);
+    if (handleExpired(err)) return;
     if (ui.settlement || ui.employees.length) {
       toast(err.message || "刷新失败，先显示本地缓存", "err");
       render();

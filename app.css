@@ -903,3 +903,7 @@ body.emp-page:not(.emp-form) .sync-bar::after{background:rgba(255,255,255,.85)}
 .input-lead>input[type=date]~.trail{right:44px}
 /* 员工表：中等宽度下隐藏「状态」列（在职列表里都是在职），保证「改名 / 停用」不被裁切 */
 @media (max-width:1599px){.emp-tbl .st-col{display:none}.emp-tbl .note-in{min-width:110px}}
+
+/* V13.3 登录提示：会话失效 */
+.login-notice{display:flex;gap:10px;align-items:flex-start;margin-top:16px;padding:12px 14px;border-radius:var(--radius-md);font-size:13.5px;line-height:1.55;background:var(--color-warning-bg);border:1px solid var(--color-warning-border);color:var(--color-warning)}
+.login-notice>svg{flex:0 0 auto;margin-top:2px}
