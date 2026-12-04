@@ -435,6 +435,7 @@ function renderDash() {
   var inactive = ui.employees.length - active;
   var leaveN = rows.filter(function (r) { return r.leaveHours > 0; }).length;
   var otN = rows.filter(function (r) { return r.otHours > 0; }).length;
+  var mkN = rows.filter(function (r) { return r.makeupHours > 0; }).length;
   var baseSet = rows.filter(function (r) { return r.base > 0; }).length;
   var customN = 0;
   rows.forEach(function (r) { r.details.forEach(function (d) { if (d.type === "custom") customN++; }); });
@@ -461,8 +462,8 @@ function renderDash() {
       '<button type="button" class="link" data-act="tab" data-tab="approve">去审批 ' + I("arrow-right", "i-xs") + "</button>") +
     k("", "users", "在职员工", active + '<span class="u">人</span>', inactive ? "已停用 " + inactive + " 人 · 历史记录保留" : "无停用员工") +
     k("", "calendar-days", "本月工作日", S.workdays + '<span class="u">天</span>', '标准工时 <b class="num" style="color:var(--color-text)">' + formatHours(S.capacity) + " h</b> · 周一至周五") +
-    k("brand", "timer", "请假 / 加班工时", formatHours(T.leaveHours) + '<span class="u">h</span><span style="color:var(--n-300);margin:0 6px;font-weight:400">/</span>' + formatHours(T.otHours) + '<span class="u">h</span>',
-      "请假 " + leaveN + " 人 · 加班 " + otN + " 人（已通过）") +
+    k("brand", "timer", "请假 / 补班 / 加班工时", formatHours(T.leaveHours) + '<span class="u">h</span><span style="color:var(--n-300);margin:0 6px;font-weight:400">/</span>' + formatHours(T.makeupHours) + '<span class="u">h</span><span style="color:var(--n-300);margin:0 6px;font-weight:400">/</span>' + formatHours(T.otHours) + '<span class="u">h</span>',
+      "请假 " + leaveN + " 人 · 补班 " + mkN + " 人 · 加班 " + otN + " 人（已通过）") +
     "</div>";
 
   var s1 = pendMonth ? "now" : "done";
@@ -480,7 +481,7 @@ function renderDash() {
     '</div><div class="actions" style="margin-top:22px"><button type="button" class="btn btn-primary btn-sm" data-act="tab" data-tab="settle">' + I("calculator", "i-sm") + "前往月度结算</button>" +
     (pendAll ? '<button type="button" class="btn btn-secondary btn-sm" data-act="tab" data-tab="approve">' + I("clipboard-check", "i-sm") + "处理 " + pendAll + " 条待审批</button>" : "") + "</div></div></div>";
 
-  var mx = Math.max(T.leavePay, T.otPay, Math.abs(T.customSum), 0.01);
+  var mx = Math.max(T.leavePay, T.makeupPay || 0, T.otPay, Math.abs(T.customSum), 0.01);
   function bar(v, neg) {
     var w = Math.min(50, Math.abs(v) / mx * 50);
     return '<div class="bar"><span class="mid"></span><i style="' + (neg ? "right:50%;background:var(--red-500)" : "left:50%;background:var(--green-600)") + ";width:" + w.toFixed(1) + '%"></i></div>';
@@ -489,6 +490,7 @@ function renderDash() {
     '<div class="card-b recon" style="padding-top:8px">' +
     '<div class="ln"><span class="op">∑</span><span class="lbl">基本工资合计<small>' + n + ' 人 · 按员工 ID 关联</small></span><span class="bar-ph"></span><span class="val">' + mny(T.base, { hideable: true }) + "</span></div>" +
     '<div class="ln"><span class="op">−</span><span class="lbl">请假扣款<small>' + leaveN + " 人 · " + formatHours(T.leaveHours) + " h × 小时费率</small></span>" + bar(T.leavePay, true) + '<span class="val">' + mny(-T.leavePay, { hideable: true }) + "</span></div>" +
+    '<div class="ln" data-recon="makeup"><span class="op">+</span><span class="lbl">补班工资<small>' + mkN + " 人 · " + formatHours(T.makeupHours) + " h × 费率 × 1.0（不扣午休）</small></span>" + bar(T.makeupPay || 0, false) + '<span class="val">' + mny(T.makeupPay || 0, { sign: true, hideable: true }) + "</span></div>" +
     '<div class="ln"><span class="op">+</span><span class="lbl">加班费<small>' + otN + " 人 · " + formatHours(T.otHours) + " h × 费率 × 1.2</small></span>" + bar(T.otPay, false) + '<span class="val">' + mny(T.otPay, { sign: true, hideable: true }) + "</span></div>" +
     '<div class="ln"><span class="op">±</span><span class="lbl">自定义调整<small>' + customN + " 笔 · 报销 / 补贴 / 扣款</small></span>" + bar(T.customSum, T.customSum < 0) + '<span class="val">' + mny(T.customSum, { sign: true, hideable: true }) + "</span></div>" +
     '<div class="ln tot"><span class="op" style="background:var(--n-800);color:#fff">=</span><span class="lbl">应发合计</span><span class="bar-ph"></span><span class="val">' + mny(T.gross, { hideable: true }) + "</span></div>" +
@@ -527,7 +529,7 @@ function renderDash() {
 }
 
 /* ---------------- 月度结算 ---------------- */
-function rowAdjusted(r) { return r.leaveHours > 0 || r.otHours > 0 || Math.abs(r.customSum) > 0.004; }
+function rowAdjusted(r) { return r.leaveHours > 0 || r.makeupHours > 0 || r.otHours > 0 || Math.abs(r.customSum) > 0.004; }
 function settleMatches(r) {
   var f = ui.settleFilter;
   if (f === "nobank" && r.bank > 0) return false;
@@ -575,7 +577,7 @@ function renderSettle() {
     '<div class="cell meta"><div class="mrow"><span>工作日</span><b class="num">' + S.workdays + " 天</b></div>" +
     '<div class="mrow"><span>标准工时</span><b class="num">' + formatHours(S.capacity) + " h</b></div>" +
     '<div class="mrow"><span>费率公式</span><b>基本 ÷ ' + formatHours(S.capacity) + "</b></div></div>" +
-    '<div class="cell"><span class="k">' + I("calculator", "i-xs") + '应发合计</span><span class="v">' + countHtml("gross", T.gross) + '</span><span class="s">基本 − 请假 + 加班 ± 自定义</span></div>' +
+    '<div class="cell"><span class="k">' + I("calculator", "i-xs") + '应发合计</span><span class="v">' + countHtml("gross", T.gross) + '</span><span class="s">基本 − 请假 + 补班 + 加班 ± 自定义</span></div>' +
     '<div class="opx" aria-hidden="true">−</div>' +
     '<div class="cell"><span class="k">' + I("landmark", "i-xs") + '银行卡（打卡）</span><span class="v">' + countHtml("bank", T.bank) + '</span><span class="s"><span class="mini-pg"><i style="width:' + (n ? bankFilled / n * 100 : 0) + '%"></i></span>已填 ' + bankFilled + " / " + n + " 人</span></div>" +
     '<div class="opx" aria-hidden="true">=</div>' +
@@ -606,6 +608,8 @@ function renderSettle() {
       '<td class="r" data-k="rate"><span class="num" style="color:var(--color-text-2)">' + Number(r.rateRounded).toFixed(2) + "</span></td>" +
       '<td class="r sep-l" data-k="leaveHours">' + hoursHtml(r.leaveHours) + "</td>" +
       '<td class="r" data-k="leavePay">' + moneyHtml(-r.leavePay, { zeroDash: true }) + "</td>" +
+      '<td class="r sep-l" data-k="makeupHours">' + hoursHtml(r.makeupHours) + "</td>" +
+      '<td class="r" data-k="makeupPay">' + moneyHtml(r.makeupPay, { sign: true, zeroDash: true }) + "</td>" +
       '<td class="r sep-l" data-k="otHours">' + hoursHtml(r.otHours) + "</td>" +
       '<td class="r" data-k="otPay">' + moneyHtml(r.otPay, { sign: true, zeroDash: true }) + "</td>" +
       '<td class="r sep-l" data-k="customSum">' + moneyHtml(r.customSum, { sign: true, zeroDash: true }) + "</td>" +
@@ -613,21 +617,22 @@ function renderSettle() {
       '<td class="r set-col bank-td" data-k="bank">' + (locked ? moneyHtml(r.bank) : bankInputHtml(r)) + "</td>" +
       '<td class="r set-col" data-k="cash" style="font-weight:650">' + moneyHtml(r.cash) + "</td></tr>";
   }).join("");
-  if (!visible.length) trs = '<tr><td colspan="11" class="empty" style="height:auto">' + (n ? "没有符合筛选条件的员工" : "本月没有结算数据") + "</td></tr>";
+  if (!visible.length) trs = '<tr><td colspan="13" class="empty" style="height:auto">' + (n ? "没有符合筛选条件的员工" : "本月没有结算数据") + "</td></tr>";
   var foot = '<tr class="ledger-total"><td class="stick">公司总计 <span class="hint" style="font-weight:500">' + n + " 人</span></td>" +
     '<td class="r">' + moneyHtml(T.base) + "</td><td></td>" +
     '<td class="r sep-l">' + hoursHtml(T.leaveHours) + '</td><td class="r">' + moneyHtml(-T.leavePay, { zeroDash: true }) + "</td>" +
+    '<td class="r sep-l" data-k="makeupHours">' + hoursHtml(T.makeupHours) + '</td><td class="r" data-k="makeupPay">' + moneyHtml(T.makeupPay, { sign: true, zeroDash: true }) + "</td>" +
     '<td class="r sep-l">' + hoursHtml(T.otHours) + '</td><td class="r">' + moneyHtml(T.otPay, { sign: true, zeroDash: true }) + "</td>" +
     '<td class="r sep-l">' + moneyHtml(T.customSum, { sign: true, zeroDash: true }) + '</td><td class="r sep-l">' + moneyHtml(T.gross) + "</td>" +
     '<td class="r" style="padding-right:' + (locked ? 12 : 36) + 'px">' + moneyHtml(T.bank) + '</td><td class="r" style="color:var(--f7-700)">' + moneyHtml(T.cash, { cls: "inh" }) + "</td></tr>";
   var table = '<div class="tbl-wrap d-only"><table class="tbl" id="settle-table"><thead>' +
-    '<tr class="grp"><th class="stick"></th><th colspan="2"><div class="gl">基础</div></th><th colspan="2"><div class="gl">请假 · 扣款</div></th><th colspan="2"><div class="gl">加班 · ×1.2</div></th><th><div class="gl">调整</div></th><th colspan="3" class="g-set"><div class="gl">' + I("scale", "i-xs") + "月末结算</div></th></tr>" +
-    '<tr><th class="stick">员工</th><th class="r">基本工资</th><th class="r">费率 €/h</th><th class="r sep-l">小时</th><th class="r">请假扣款</th><th class="r sep-l">小时</th><th class="r">加班费</th><th class="r sep-l">自定义</th><th class="r sep-l set-col" style="color:var(--n-800)">应发合计</th><th class="r set-col" style="padding-right:' + (locked ? 12 : 36) + 'px">银行卡' + (locked ? "" : "（手填）") + '</th><th class="r set-col">现金应付</th></tr></thead>' +
+    '<tr class="grp"><th class="stick"></th><th colspan="2"><div class="gl">基础</div></th><th colspan="2"><div class="gl">请假 · 扣款</div></th><th colspan="2"><div class="gl">补班 · ×1.0</div></th><th colspan="2"><div class="gl">加班 · ×1.2</div></th><th><div class="gl">调整</div></th><th colspan="3" class="g-set"><div class="gl">' + I("scale", "i-xs") + "月末结算</div></th></tr>" +
+    '<tr><th class="stick">员工</th><th class="r">基本工资</th><th class="r">费率 €/h</th><th class="r sep-l">小时</th><th class="r">请假扣款</th><th class="r sep-l">补班小时</th><th class="r">补班金额</th><th class="r sep-l">小时</th><th class="r">加班费</th><th class="r sep-l">自定义</th><th class="r sep-l set-col" style="color:var(--n-800)">应发合计</th><th class="r set-col" style="padding-right:' + (locked ? 12 : 36) + 'px">银行卡' + (locked ? "" : "（手填）") + '</th><th class="r set-col">现金应付</th></tr></thead>' +
     "<tbody>" + trs + "</tbody><tfoot>" + foot + "</tfoot></table></div>";
 
   var legend = '<div class="legend2 d-only"><div class="lc"><b>小时费率</b><code>基本工资 ÷ (工作日 × 8.5)</code> 显示 2 位小数，计算用未取整值</div>' +
-    '<div class="lc"><b>请假扣款 / 加班费</b><code>小时 × 费率</code> / <code>小时 × 费率 × 1.2</code>，含周末与工作时段外</div>' +
-    '<div class="lc"><b>应发合计</b><code>基本 − 请假扣款 + 加班费 + 自定义</code> 四舍五入到分</div>' +
+    '<div class="lc"><b>请假扣款 / 补班 / 加班费</b><code>小时 × 费率</code> / <code>小时 × 费率 × 1.0</code>（补班按实际时长，不扣午休） / <code>小时 × 费率 × 1.2</code>（加班含周末与工作时段外）</div>' +
+    '<div class="lc"><b>应发合计</b><code>底薪 − 请假 + 补班 + 加班 ± 自定义</code> 四舍五入到分</div>' +
     '<div class="lc"><b>现金应付</b><code>应发合计 − 银行卡</code>；锁定后显示快照，修改需先解锁</div></div>' +
     '<p class="footnote d-only">' + I("info", "i-sm") + "标准工作时段 08:45–13:00、14:00–18:15；" + esc(formatMonthCN(ui.month)) + "共 " + S.workdays + " 个工作日（周一至周五，假日不扣除）。锁定会保存每位员工的结果为快照；如需更正，先解锁、修改，再重新锁定。</p>";
 
@@ -639,6 +644,7 @@ function renderSettle() {
       bd = '<div class="bd"><div class="bl"><span>基本工资</span>' + moneyHtml(r.base) + "</div>" +
         '<div class="bl"><span>小时费率<small>€' + Number(r.rateRounded).toFixed(2) + '/h</small></span><span class="hint num">' + r.workdays + " 天 × 8.5 h</span></div>" +
         '<div class="bl"><span>请假扣款<small>' + formatHours(r.leaveHours) + " h</small></span>" + moneyHtml(-r.leavePay, { zeroDash: true }) + "</div>" +
+        '<div class="bl"><span>补班工资<small>' + formatHours(r.makeupHours) + " h × 1.0</small></span>" + moneyHtml(r.makeupPay, { sign: true, zeroDash: true }) + "</div>" +
         '<div class="bl"><span>加班费<small>' + formatHours(r.otHours) + " h × 1.2</small></span>" + moneyHtml(r.otPay, { sign: true, zeroDash: true }) + "</div>" +
         '<div class="bl"><span>自定义</span>' + moneyHtml(r.customSum, { sign: true, zeroDash: true }) + "</div>" +
         '<div class="bl t"><span>应发合计</span>' + moneyHtml(r.gross) + "</div></div>" +
@@ -697,7 +703,7 @@ function renderDrawer(S) {
       '<div class="di-r">' + moneyHtml(d.effect, { sign: true }) +
       (locked ? "" : '<div class="di-ops"><button type="button" class="btn btn-ghost btn-sm btn-icon" data-edit="' + esc(d.id) + '" title="编辑" aria-label="编辑">' + I("pencil", "i-sm") + "</button>" +
         '<button type="button" class="btn btn-ghost btn-sm btn-icon danger" data-del="' + esc(d.id) + '" title="删除" aria-label="删除">' + I("trash-2", "i-sm") + "</button></div>") + "</div></div>";
-  }).join("") : '<div class="empty" style="padding:24px 8px">本月暂无已通过的请假、加班或自定义项。</div>';
+  }).join("") : '<div class="empty" style="padding:24px 8px">本月暂无已通过的请假、补班、加班或自定义项。</div>';
   return '<div class="drawer-bg" id="drawer-bg" data-act="drawer-bg"><aside class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(r.emp.name) + ' 明细">' +
     '<div class="drawer-h">' + avatarHtml(r.emp.name, "lg") + '<div style="min-width:0"><h3>' + esc(r.emp.name) + '</h3><div class="hint">' + esc(formatMonthCN(ui.month)) + " 明细 · ID " + esc(r.emp.id) + "</div></div>" +
     '<button type="button" class="btn btn-ghost btn-sm btn-icon" id="close-drawer" data-act="drawer-close" aria-label="关闭">' + I("x") + "</button></div>" +
@@ -708,6 +714,8 @@ function renderDrawer(S) {
     '<div class="d-list">' + items + "</div>" +
     '<div class="d-sum"><div class="bl"><span>基本工资</span>' + moneyHtml(r.base) + "</div>" +
     '<div class="bl"><span>请假扣款<small>' + formatHours(r.leaveHours) + " h</small></span>" + moneyHtml(-r.leavePay, { zeroDash: true }) + "</div>" +
+    '<div class="bl" data-k="d-makeup"><span>补班工资<small>' + formatHours(r.makeupHours) + " h × 1.0</small></span>" + moneyHtml(r.makeupPay, { sign: true, zeroDash: true }) + "</div>" +
+    '<div class="bl" data-k="d-unrecovered"><span>剩余未补回工时<small>请假 ' + formatHours(r.leaveHours) + " h − 补班 " + formatHours(r.makeupHours) + ' h</small></span><span class="num">' + formatHours(Math.max(0, round2((r.leaveHours || 0) - (r.makeupHours || 0)))) + " h</span></div>" +
     '<div class="bl"><span>加班费<small>' + formatHours(r.otHours) + " h × 1.2</small></span>" + moneyHtml(r.otPay, { sign: true, zeroDash: true }) + "</div>" +
     '<div class="bl"><span>自定义</span>' + moneyHtml(r.customSum, { sign: true, zeroDash: true }) + "</div>" +
     '<div class="bl t"><span>应发合计</span>' + moneyHtml(r.gross) + "</div>" +
@@ -715,6 +723,14 @@ function renderDrawer(S) {
     '<div class="bl cash"><span>现金应付</span>' + moneyHtml(r.cash, { cls: "inh" }) + "</div></div></div>" +
     '<div class="drawer-f"><button type="button" class="btn btn-primary" id="open-slip" data-act="open-slip" data-slip="' + esc(r.emp.id) + '">' + I("printer", "i-sm") + "结算确认单</button>" +
     (locked ? '<span class="hint">本月已锁定，数据来自快照</span>' : "") + "</div></aside></div>";
+}
+
+/** 补班小时（与后端 computeMakeupHours 相同：结束 − 开始，不扣午休），仅用于编辑弹窗显示 */
+function localMakeupHours(start, end) {
+  var p = function (t) { var m = /^(\d{1,2}):(\d{2})$/.exec(String(t || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  var a = p(start), b = p(end);
+  if (a == null || b == null || b <= a) return 0;
+  return round2((b - a) / 60);
 }
 
 function renderEditModal() {
@@ -725,13 +741,19 @@ function renderEditModal() {
   }).map(function (e) {
     return '<option value="' + esc(e.id) + '"' + (e.id === s.employeeId ? " selected" : "") + ">" + esc(e.name) + (e.active === false ? "（已停用）" : "") + "</option>";
   }).join("");
-  var typeOpts = ["leave", "overtime", "custom"].map(function (t) {
+  var typeOpts = ["leave", "makeup", "overtime", "custom"].map(function (t) {
     return '<option value="' + t + '"' + (s.type === t ? " selected" : "") + ">" + TYPE_LABEL[t] + "</option>";
   }).join("");
   var statusOpts = ["pending", "approved", "rejected"].map(function (t) {
     return '<option value="' + t + '"' + (s.status === t ? " selected" : "") + ">" + STATUS_LABEL[t] + "</option>";
   }).join("");
-  var extra = s.type === "custom"
+  var extra = s.type === "makeup"
+    ? '<div class="grid-2"><label class="field"><span class="label">开始时间</span><input class="input" name="startTime" type="time" value="' + esc(s.startTime || "") + '"></label>' +
+      '<label class="field"><span class="label">结束时间</span><input class="input" name="endTime" type="time" value="' + esc(s.endTime || "") + '"></label></div>' +
+      '<label class="field"><span class="label">补班小时（按时间段自动计算，不扣午休）</span><input class="input num" name="hours" type="number" readonly tabindex="-1" value="' + esc(s.startTime && s.endTime ? localMakeupHours(s.startTime, s.endTime) : s.hours) + '"></label>' +
+      '<label class="field"><span class="label">说明</span><input class="input" name="note" value="' + esc(s.note || "") + '"></label>' +
+      '<div class="warn-item info" data-mk-edit-hint="1">' + I("info", "i-xs") + "<span>补班只能按时间段：小时 = 结束 − 开始（不扣午休），按小时费率 × 1.0 计发。工作日只能在 08:45 之前、13:00–14:00 或 18:15 之后，周末全天。保存时服务器会检查时段、重叠和可补余额。</span></div>"
+    : s.type === "custom"
     ? '<label class="field"><span class="label">金额（€，负数为扣款）</span><input class="input num" name="amount" type="number" step="0.01" value="' + esc(s.amount) + '"></label>' +
       '<label class="field"><span class="label">说明</span><input class="input" name="note" value="' + esc(s.note || "") + '"></label>'
     : '<div class="grid-2"><label class="field"><span class="label">开始时间</span><input class="input" name="startTime" type="time" value="' + esc(s.startTime || "") + '"></label>' +
@@ -854,6 +876,7 @@ function impactOf(s) {
   if (!row) return { value: null, reason: s.employeeId ? "该员工不在本月结算中" : "未匹配员工，不计入结算" };
   var h = Number(s.hours) || 0;
   if (s.type === "leave") return { value: -round2(h * row.rate), formula: formatHours(h) + " h × €" + Number(row.rateRounded).toFixed(2) + "/h" };
+  if (s.type === "makeup") return { value: round2(h * row.rate * 1.0), formula: formatHours(h) + " h × €" + Number(row.rateRounded).toFixed(2) + "/h × 1.0（补班）" };
   return { value: round2(h * row.rate * 1.2), formula: formatHours(h) + " h × €" + Number(row.rateRounded).toFixed(2) + "/h × 1.2" };
 }
 
@@ -881,6 +904,12 @@ function apRowHtml(s) {
   if (!s.employeeId) nameExtra += ' <span class="tag tag-rejected">' + I("link-2-off") + "未匹配</span>";
   else if (s.employeeActive === false) nameExtra += ' <span class="tag tag-muted">已停用</span>';
   if (ui.dupMap && ui.dupMap[s.id]) nameExtra += ' <span class="tag tag-dup" data-dup="1" title="同一员工、同日期、同时段（或同小时数 / 同金额）已有另外 ' + ui.dupMap[s.id] + ' 条待审批或已通过的记录，请核对是否重复提交">' + I("triangle-alert") + "疑似重复</span>";
+  if (s.type === "makeup" && s.makeupInfo) {
+    var mi = s.makeupInfo;
+    if (pending && mi.over) nameExtra += ' <span class="tag tag-dup" data-mk-over="1" title="批准后已批准补班将超过当月已批准请假">' + I("triangle-alert") + "超出 " + Number(mi.overBy).toFixed(2) + " h</span>";
+    else if (pending && mi.overWithPending) nameExtra += ' <span class="tag tag-dup" data-mk-pend="1" title="与其他待审批补班合计超出可补余额 ' + Number(mi.overWithPendingBy).toFixed(2) + ' 小时">' + I("triangle-alert") + "合计超额</span>";
+    if (s.status !== "rejected" && mi.conflict) nameExtra += ' <span class="tag tag-dup" data-mk-conflict="1" title="与已批准的 ' + esc(mi.conflictText || "") + ' 时段重叠">' + I("triangle-alert") + "时段冲突</span>";
+  }
   var imp = "";
   if (pending) {
     var im = impactOf(s);
@@ -932,7 +961,7 @@ function renderApprove() {
   var filters = '<div class="ap-filters"><div class="seg inline" role="group" aria-label="按状态筛选">' + seg("pending", "待审批", "hourglass", true) + seg("approved", "已通过") + seg("rejected", "已驳回") + seg("all", "全部") + "</div>" +
     '<select class="chip' + (f.month ? " on" : "") + '" id="ap-month" aria-label="按月份筛选"><option value="">全部月份</option>' + monthOpts + "</select>" +
     '<select class="chip' + (f.emp ? " on" : "") + '" id="ap-emp" aria-label="按员工筛选"><option value="">全部员工</option>' + empOpts + "</select>" +
-    tchip("leave") + tchip("overtime") + tchip("custom") +
+    tchip("leave") + tchip("makeup") + tchip("overtime") + tchip("custom") +
     ((f.month || f.emp || f.type || f.q) ? '<button type="button" class="btn btn-ghost btn-sm" data-act="ap-clear">' + I("x", "i-xs") + "清除筛选</button>" : "") +
     '<label class="search">' + I("search", "i-sm") + '<input id="ap-q" type="search" placeholder="搜索姓名 / 说明 / 日期" value="' + esc(f.q) + '" aria-label="搜索申请"></label></div>';
 
@@ -1014,7 +1043,44 @@ function renderApDetail(s) {
     "<dt>说明</dt><dd>" + (s.note ? esc(s.note) : '<span class="hint">—</span>') + "</dd>" +
     "<dt>所属月份</dt><dd>" + (locked ? '<span class="tag tag-lock">' + I("lock") + esc(formatMonthCN(ym)) + " · 已锁定</span>" : '<span class="tag tag-info">' + I("lock-open") + esc(formatMonthCN(ym)) + " · 未锁定</span>") + "</dd>" +
     (s.reviewedAt && !pending ? '<dt>审批时间</dt><dd class="num">' + esc(formatStamp(s.reviewedAt, true)) + "</dd>" : "") +
-    "</dl>" + impact + actions;
+    "</dl>" + makeupPanelHtml(s) + refusedHtml(s) + impact + actions;
+}
+
+/** V13.6：补班「可补余额」面板。数字全部来自服务器的 makeupInfo（与审批检查同一套计算）。 */
+function makeupPanelHtml(s) {
+  if (s.type !== "makeup") return "";
+  var mi = s.makeupInfo;
+  if (!mi) return '<div class="mk-panel" data-mk-panel="1"><div class="mk-h">' + I("calendar-check", "i-sm") + "可补余额</div><div class=\"mk-msg note\">余额信息加载中，刷新后显示。</div></div>";
+  var h = function (v) { return '<span class="num">' + Number(v || 0).toFixed(2) + " h</span>"; };
+  var pending = s.status === "pending";
+  var row = function (k, label, v, cls) { return '<div class="mk-r' + (cls ? " " + cls : "") + '" data-mk="' + k + '"><span>' + label + "</span>" + v + "</div>"; };
+  var remain = Number(mi.remainingAfterApproval || 0);
+  var msgs = "";
+  if (pending) {
+    if (mi.over) msgs += '<div class="mk-msg bad" data-mk-msg="over">' + I("circle-x", "i-xs") + "<span>超出 " + Number(mi.overBy).toFixed(2) + " 小时，无法批准。可把本条时段改短到不超过余额后再批准，或驳回。</span></div>";
+    else if (mi.overWithPending) msgs += '<div class="mk-msg note" data-mk-msg="pending-over">' + I("triangle-alert", "i-xs") + "<span>本条可以批准；但与其他待审批补班合计会超出 " + Number(mi.overWithPendingBy).toFixed(2) + " 小时，先批准的先占用余额。</span></div>";
+    else msgs += '<div class="mk-msg ok" data-mk-msg="ok">' + I("circle-check", "i-xs") + "<span>余额足够，可以批准。</span></div>";
+  } else if (s.status === "approved" && remain < 0) {
+    msgs += '<div class="mk-msg bad" data-mk-msg="over">' + I("triangle-alert", "i-xs") + "<span>当月已批准补班超出已批准请假 " + Math.abs(remain).toFixed(2) + " 小时（旧数据或导入数据），请核对。</span></div>";
+  }
+  if (mi.conflict) msgs += '<div class="mk-msg bad" data-mk-msg="conflict">' + I("triangle-alert", "i-xs") + "<span>时段冲突：与已批准的 " + esc(mi.conflictText || "") + " 重叠，" + (pending ? "无法批准。" : "请核对。") + "</span></div>";
+  if (mi.windowProblem) msgs += '<div class="mk-msg bad" data-mk-msg="window">' + I("triangle-alert", "i-xs") + "<span>" + esc(mi.windowProblem) + "</span></div>";
+  if (mi.pendingLeaveHours > 0) msgs += '<div class="mk-msg note" data-mk-msg="pending-leave">' + I("info", "i-xs") + "<span>提醒：当月还有 " + Number(mi.pendingLeaveHours).toFixed(2) + " 小时请假待审批，批准后才计入可补余额。</span></div>";
+  return '<div class="mk-panel' + ((pending && (mi.over || mi.conflict)) ? " over" : "") + '" data-mk-panel="1">' +
+    '<div class="mk-h">' + I("calendar-check", "i-sm") + "可补余额 · " + esc(formatMonthCN(mi.month || monthOf(s.date))) + "</div>" +
+    row("leave", "本月已批准请假", h(mi.approvedLeaveHours)) +
+    row("approved", "已批准补班" + (s.status === "approved" ? "（含本条）" : ""), h(mi.approvedMakeupHours)) +
+    row("pending", "其他待审批补班", h(mi.otherPendingMakeupHours)) +
+    row("this", "本条", h(mi.thisHours)) +
+    row("remain", s.status === "approved" ? "剩余可补" : "批准后剩余", '<span class="num">' + remain.toFixed(2) + " h</span>", "t") +
+    msgs + "</div>";
+}
+
+/** V13.6：最近一次被服务器拒绝的操作（通过 / 驳回 / 删除）原因，显示在详情里，直到下次成功操作或刷新页面 */
+function refusedHtml(s) {
+  var msg = ui.apErr && ui.apErr[s.id];
+  if (!msg) return "";
+  return '<div class="warn-item ap-refused" data-ap-refused="1" role="alert">' + I("circle-x", "i-xs") + "<span><b>操作被拒绝：</b>" + esc(msg) + "</span></div>";
 }
 
 /* ---------------- 撤销队列：通过 / 驳回 / 删除延迟 5 秒执行 ---------------- */
@@ -1096,10 +1162,14 @@ function commitOp(op) {
     ? run("adminDeleteSubmission", getToken(), op.id)
     : run("adminUpdateSubmission", getToken(), op.id, { status: op.status });
   return p.then(function () {
+    if (ui.apErr) delete ui.apErr[op.id];
     reloadSoon();
   }).catch(function (err) {
     restoreOp(op);
-    toast((err && err.message) || "操作失败", "err");
+    var msg = (err && err.message) || "操作失败";
+    ui.apErr = ui.apErr || {};
+    ui.apErr[op.id] = msg; // V13.6：服务器拒绝的原因（如补班超额、请假已被补班占用）同时留在详情里
+    toast(msg, "err", { duration: 9000 });
     renderIfIdle();
     reloadSoon();
   });
@@ -1231,7 +1301,7 @@ function slipItemsTable(list, kind, r) {
   var isCustom = kind === "custom";
   var head = isCustom
     ? '<tr><th>日期</th><th>说明</th><th class="r">金额</th></tr>'
-    : '<tr><th>日期</th><th>时间</th><th class="r">小时</th><th>说明</th><th class="r">' + (kind === "leave" ? "扣款" : "加班费（×1.2）") + "</th></tr>";
+    : '<tr><th>日期</th><th>时间</th><th class="r">小时</th><th>说明</th><th class="r">' + (kind === "leave" ? "扣款" : kind === "makeup" ? "补班工资（×1.0）" : "加班费（×1.2）") + "</th></tr>";
   if (!list.length) {
     return '<table class="slip-table"><thead>' + head + '</thead><tbody><tr><td colspan="' + (isCustom ? 3 : 5) + '" class="none">无</td></tr></tbody></table>';
   }
@@ -1244,6 +1314,7 @@ function slipItemsTable(list, kind, r) {
   }).join("");
   var foot;
   if (kind === "leave") foot = '<tr><td colspan="2">合计</td><td class="r num">' + formatHours(r.leaveHours) + '</td><td></td><td class="r num">' + formatMoney(-r.leavePay) + "</td></tr>";
+  else if (kind === "makeup") foot = '<tr><td colspan="2">合计</td><td class="r num">' + formatHours(r.makeupHours) + '</td><td></td><td class="r num">' + formatMoney(r.makeupPay) + "</td></tr>";
   else if (kind === "overtime") foot = '<tr><td colspan="2">合计</td><td class="r num">' + formatHours(r.otHours) + '</td><td></td><td class="r num">' + formatMoney(r.otPay) + "</td></tr>";
   else foot = '<tr><td colspan="2">合计</td><td class="r num">' + formatMoney(r.customSum, { sign: true }) + "</td></tr>";
   return '<table class="slip-table"><thead>' + head + "</thead><tbody>" + body + "</tbody><tfoot>" + foot + "</tfoot></table>";
@@ -1251,6 +1322,7 @@ function slipItemsTable(list, kind, r) {
 
 function renderSlip(r, S) {
   var leaves = r.details.filter(function (d) { return d.type === "leave"; });
+  var mks = r.details.filter(function (d) { return d.type === "makeup"; });
   var ots = r.details.filter(function (d) { return d.type === "overtime"; });
   var customs = r.details.filter(function (d) { return d.type === "custom"; });
   var locked = !!S.locked;
@@ -1276,19 +1348,21 @@ function renderSlip(r, S) {
     '<tr><td>小时费率（基本工资 ÷ 标准工时）</td><td class="r num">' + formatMoney(r.rateRounded) + " / 小时</td></tr>" +
     "</tbody></table>" +
     '<h3 class="slip-h">二、请假明细（按小时费率扣款）</h3>' + slipItemsTable(leaves, "leave", r) +
-    '<h3 class="slip-h">三、加班明细（小时费率 × 1.2）</h3>' + slipItemsTable(ots, "overtime", r) +
-    '<h3 class="slip-h">四、自定义调整</h3>' + slipItemsTable(customs, "custom", r) +
-    '<h3 class="slip-h">五、汇总</h3>' +
+    '<h3 class="slip-h">三、补班明细（小时费率 × 1.0，按实际时长、不扣午休）</h3>' + slipItemsTable(mks, "makeup", r) +
+    '<h3 class="slip-h">四、加班明细（小时费率 × 1.2）</h3>' + slipItemsTable(ots, "overtime", r) +
+    '<h3 class="slip-h">五、自定义调整</h3>' + slipItemsTable(customs, "custom", r) +
+    '<h3 class="slip-h">六、汇总</h3>' +
     '<div class="slip-sum">' +
     line("月基本工资", formatMoney(r.base)) +
     line("− 请假扣款", formatMoney(-r.leavePay)) +
+    line("+ 补班工资", formatMoney(r.makeupPay)) +
     line("+ 加班费", formatMoney(r.otPay)) +
     line("± 自定义调整", formatMoney(r.customSum, { sign: true })) +
     line("<strong>应发合计</strong>", "<strong>" + formatMoney(r.gross) + "</strong>", "slip-total") +
     line("其中：银行卡转账", formatMoney(r.bank)) +
     line("其中：现金支付", formatMoney(r.cash)) +
     "</div>" +
-    '<p class="slip-note">扣款与加班费按未取整的小时费率、以合计小时计算后取整到分，逐项金额相加可能与合计有 €0.01 的尾差。</p>' +
+    '<p class="slip-note">请假扣款、补班工资与加班费按未取整的小时费率、以合计小时计算后取整到分，逐项金额相加可能与合计有 €0.01 的尾差。</p>' +
     '<div class="slip-sign">' +
     '<div><div class="slip-sign-line"></div><div class="hint">员工签字</div><div class="slip-sign-line short"></div><div class="hint">日期</div></div>' +
     '<div><div class="slip-sign-line"></div><div class="hint">管理员签字</div><div class="slip-sign-line short"></div><div class="hint">日期</div></div>' +
@@ -1786,6 +1860,8 @@ function editProblem(body) {
     if (!p && body.endTime && body.endTime !== orig.endTime) p = timeProblem(body.endTime, "结束时间", true);
     if (!p && body.hoursMode === "direct" && body.hours > 0 && round2(body.hours) !== Number(orig.hours)) p = hoursProblem(round2(body.hours));
   }
+  if (!p && body.type === "makeup" && (!body.startTime || !body.endTime)) p = "补班只能按时间段填写，请填写开始时间和结束时间";
+  if (!p && body.type === "makeup" && localMakeupHours(body.startTime, body.endTime) <= 0) p = "补班的结束时间必须晚于开始时间";
   if (!p && body.type === "leave" && isWeekendISO(body.date) && (body.date !== orig.date || body.type !== orig.type)) p = MSG_NO_WEEKEND_LEAVE;
   return p;
 }
@@ -1810,6 +1886,11 @@ function onSaveEdit(e) {
   };
   if (body.type === "custom") {
     body.amount = Number(form.querySelector("[name=amount]").value);
+  } else if (body.type === "makeup") {
+    // V13.6：补班只按时间段——发送开始 / 结束时间，小时由服务器按时间段重算（不发送小时数）
+    body.startTime = (form.querySelector("[name=startTime]") && form.querySelector("[name=startTime]").value) || "";
+    body.endTime = (form.querySelector("[name=endTime]") && form.querySelector("[name=endTime]").value) || "";
+    body.hoursMode = "range";
   } else {
     body.startTime = (form.querySelector("[name=startTime]") && form.querySelector("[name=startTime]").value) || "";
     body.endTime = (form.querySelector("[name=endTime]") && form.querySelector("[name=endTime]").value) || "";

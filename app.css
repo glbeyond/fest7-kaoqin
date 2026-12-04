@@ -159,6 +159,7 @@ select.chip.on{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www
 .type.leave .ti{background:#F4F1FD;color:#5B47C9}
 .type.overtime .ti{background:#EEF6FF;color:#1F5FBF}
 .type.custom .ti{background:#F2F7F3;color:#2F6B47}
+.type.makeup .ti{background:#E6F6F4;color:#0F766E}
 
 /* ---------- 卡片 ---------- */
 .card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm)}
@@ -624,6 +625,20 @@ body.has-bbar .pwa-hint{bottom:calc(150px + env(safe-area-inset-bottom))}
 .tile.leave .ti{background:#F4F1FD;color:#5B47C9}
 .tile.overtime .ti{background:#EEF6FF;color:#1F5FBF}
 .tile.custom .ti{background:#F2F7F3;color:#2F6B47}
+.tile.makeup .ti{background:#E6F6F4;color:#0F766E}
+/* V13.6：审批详情「可补余额」面板 */
+.mk-panel{margin:14px 0 4px;border:1px solid #BFE6E1;background:#F3FBFA;border-radius:12px;padding:12px 14px}
+.mk-panel.over{border-color:var(--color-warning-border);background:var(--color-warning-bg)}
+.mk-panel .mk-h{display:flex;align-items:center;gap:6px;font-weight:700;color:#0F766E;margin-bottom:8px}
+.mk-panel.over .mk-h{color:var(--amber-800)}
+.mk-panel .mk-r{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:13px}
+.mk-panel .mk-r span:first-child{color:var(--color-text-2)}
+.mk-panel .mk-r.t{border-top:1px dashed #BFE6E1;margin-top:4px;padding-top:7px;font-weight:700}
+.mk-panel .mk-msg{margin-top:8px;font-size:13px;font-weight:650;display:flex;gap:6px;align-items:flex-start}
+.mk-panel .mk-msg.bad{color:var(--red-600,#C62828)}
+.mk-panel .mk-msg.ok{color:#0F766E}
+.mk-panel .mk-msg.note{color:var(--color-text-2);font-weight:500}
+.ap-refused{margin-top:10px}
 .m-note{display:flex;gap:10px;padding:14px 16px;font-size:13px;color:var(--color-text-2);line-height:1.5;align-items:flex-start}
 .m-note>svg{color:var(--color-info);margin-top:1px}
 .rules summary{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;font-size:14.5px;font-weight:600;border-top:1px solid var(--color-divider);cursor:pointer;list-style:none}

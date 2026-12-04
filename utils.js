@@ -178,9 +178,9 @@ function avatarHtml(name, cls) {
   return '<span class="avatar' + (cls ? " " + cls : "") + '" aria-hidden="true">' + esc(initials(name)) + "</span>";
 }
 
-var TYPE_LABEL = { leave: "请假", overtime: "加班", custom: "自定义" };
+var TYPE_LABEL = { leave: "请假", overtime: "加班", custom: "自定义", makeup: "补班" };
 var STATUS_LABEL = { pending: "待审批", approved: "已通过", rejected: "已驳回" };
-var TYPE_ICON = { leave: "calendar-minus", overtime: "clock-arrow-up", custom: "receipt-euro" };
+var TYPE_ICON = { leave: "calendar-minus", overtime: "clock-arrow-up", custom: "receipt-euro", makeup: "calendar-check" };
 var STATUS_ICON = { pending: "hourglass", approved: "circle-check", rejected: "circle-x" };
 var MODE_LABEL = { range: "按时间段", direct: "直接填写小时", "multi-day": "日期区间（全天）" };
 
