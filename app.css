@@ -936,3 +936,15 @@ body.emp-page:not(.emp-form) .sync-bar::after{background:rgba(255,255,255,.85)}
 /* V13.3 登录提示：会话失效 */
 .login-notice{display:flex;gap:10px;align-items:flex-start;margin-top:16px;padding:12px 14px;border-radius:var(--radius-md);font-size:13.5px;line-height:1.55;background:var(--color-warning-bg);border:1px solid var(--color-warning-border);color:var(--color-warning)}
 .login-notice>svg{flex:0 0 auto;margin-top:2px}
+
+/* V13.8 员工页语言切换（中文 / Italiano） */
+.lang-sw{display:inline-flex;align-items:center;padding:2px;border-radius:999px;background:var(--n-100);border:1px solid var(--color-border);flex:0 0 auto}
+.lang-sw button{border:0;background:transparent;font:inherit;font-size:12px;font-weight:700;line-height:1;padding:6px 10px;border-radius:999px;color:var(--color-text-3);cursor:pointer;white-space:nowrap}
+.lang-sw button.on{background:var(--color-primary);color:#fff}
+.appbar .lang-sw{margin-left:auto;margin-right:8px}
+.m-hero .lang-sw.on-hero{position:absolute;right:16px;top:calc(8px + env(safe-area-inset-top,0px));background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.35)}
+.m-hero .lang-sw.on-hero button{color:#fff;opacity:.85}
+.m-hero .lang-sw.on-hero button.on{background:#fff;color:var(--color-primary-text,#CC1D6A);opacity:1}
+.m-hero .sync-mini{right:auto;left:20px}
+.done-top{display:flex;justify-content:flex-end;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 0}
+.appbar .ttl{min-width:0}

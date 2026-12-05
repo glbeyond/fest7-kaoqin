@@ -1,4 +1,12 @@
 /* FEST7 月结助手 · 通用工具（员工端与后台共用）。依赖 icons.js 提供的 I()。 */
+
+/* V13.8 多语言：员工页另外加载 i18n.js（提供 t()）；后台页不加载，tr() 直接返回这里写的中文，后台界面与以前完全相同。 */
+function tpl(s, p) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return p && p[k] != null ? p[k] : m; }); }
+function tr(key, zh, p) { return typeof t === "function" ? t(key, p) : tpl(zh, p); }
+function trLabel(l) {
+  var m = { "日期": "lbl_date", "开始日期": "lbl_start_date", "结束日期": "lbl_end_date", "开始时间": "lbl_start_time", "结束时间": "lbl_end_time" };
+  return m[l] ? tr(m[l], l) : l;
+}
 function esc(s) {
   var lt = String.fromCharCode(60);
   var gt = String.fromCharCode(62);
@@ -98,7 +106,7 @@ function currentMonth() {
 
 function formatMonthCN(ym) {
   var parts = String(ym || "").split("-");
-  return parts[0] + "年" + Number(parts[1]) + "月";
+  return tr("month_year", "{y}年{n}月", { y: parts[0], n: Number(parts[1]), mname: tr("month_" + Number(parts[1]), "") });
 }
 
 function shiftMonth(ym, delta) {
@@ -114,7 +122,8 @@ var WEEK_CN = ["周日", "周一", "周二", "周三", "周四", "周五", "周�
 function weekdayCN(dateStr) {
   var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ""));
   if (!m) return "";
-  return WEEK_CN[new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()];
+  var dow = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+  return tr("wd_" + dow, WEEK_CN[dow]);
 }
 
 /* ---------------- 输入校验（V13.1 · D1；规则与后端 Code.gs 保持一致，后端为准） ---------------- */
@@ -133,8 +142,8 @@ function isRealDateISO(v) {
 /** 日期有问题时返回中文提示，否则返回空字符串 */
 function dateProblem(v, label) {
   label = label || "日期";
-  if (v == null || v === "") return "请选择" + label;
-  if (!isRealDateISO(v)) return label + "无效：「" + v + "」不是真实日期，请使用 YYYY-MM-DD 格式（例如 2026-11-03）";
+  if (v == null || v === "") return tr("msg_pick", "请选择{label}", { label: trLabel(label) });
+  if (!isRealDateISO(v)) return tr("msg_bad_date", "{label}无效：「{v}」不是真实日期，请使用 YYYY-MM-DD 格式（例如 2026-11-03）", { label: trLabel(label), v: v });
   return "";
 }
 
@@ -146,11 +155,11 @@ function isValidTimeStr(v, isEnd) {
 }
 
 function timeProblem(v, label, isEnd) {
-  return isValidTimeStr(v, isEnd) ? "" : label + "无效：「" + v + "」，请使用 HH:MM 格式（00:00–23:59）";
+  return isValidTimeStr(v, isEnd) ? "" : tr("msg_bad_time", "{label}无效：「{v}」，请使用 HH:MM 格式（00:00–23:59）", { label: trLabel(label), v: v });
 }
 
 function hoursProblem(h) {
-  return h > MAX_ENTRY_HOURS ? "单条申请最多 " + MAX_ENTRY_HOURS + " 小时，当前为 " + h + " 小时。请拆分为多条申请" : "";
+  return h > MAX_ENTRY_HOURS ? tr("msg_hours_cap", "单条申请最多 {max} 小时，当前为 {h} 小时。请拆分为多条申请", { max: MAX_ENTRY_HOURS, h: h }) : "";
 }
 
 function isWeekendISO(v) {
@@ -186,11 +195,11 @@ var MODE_LABEL = { range: "按时间段", direct: "直接填写小时", "multi-d
 
 function typeHtml(type, withLabel) {
   return '<span class="type ' + esc(type) + '"><span class="ti">' + I(TYPE_ICON[type] || "file-text") + "</span>" +
-    (withLabel === false ? "" : esc(TYPE_LABEL[type] || type)) + "</span>";
+    (withLabel === false ? "" : esc(TYPE_LABEL[type] ? tr("type_" + type, TYPE_LABEL[type]) : type)) + "</span>";
 }
 
 function statusTag(status) {
-  return '<span class="tag tag-' + esc(status) + '">' + I(STATUS_ICON[status] || "circle-dot") + esc(STATUS_LABEL[status] || status) + "</span>";
+  return '<span class="tag tag-' + esc(status) + '">' + I(STATUS_ICON[status] || "circle-dot") + esc(STATUS_LABEL[status] ? tr("status_" + status, STATUS_LABEL[status]) : status) + "</span>";
 }
 
 /* ---------------- Toast（支持「撤销」动作） ---------------- */
@@ -240,7 +249,7 @@ function downloadText(filename, text, mime) {
 
 function showLoading(container, message) {
   var el = typeof container === "string" ? document.getElementById(container) : container;
-  el.innerHTML = '<div class="emp-load"><div class="card loading-card"><span class="btn-spinner"></span>' + esc(message || "正在加载…") + "</div></div>";
+  el.innerHTML = '<div class="emp-load"><div class="card loading-card"><span class="btn-spinner"></span>' + esc(message || tr("loading", "正在加载…")) + "</div></div>";
 }
 
 function showLoadError(container, message, onRetry) {
@@ -248,7 +257,7 @@ function showLoadError(container, message, onRetry) {
   el.innerHTML =
     '<div class="emp-load"><div class="card load-error"><div class="empty" style="padding:8px 0 4px"><div class="e-ic">' + I("circle-alert") + "</div></div>" +
     "<p>" + esc(message) + "</p>" +
-    '<button type="button" class="btn btn-primary" id="retry-btn">' + I("refresh-cw", "i-sm") + "重试</button></div></div>";
+    '<button type="button" class="btn btn-primary" id="retry-btn">' + I("refresh-cw", "i-sm") + tr("retry", "重试") + "</button></div></div>";
   var btn = document.getElementById("retry-btn");
   if (btn && onRetry) {
     btn.addEventListener("click", function () {
@@ -278,7 +287,7 @@ function setButtonBusy(btn, busyText) {
   btn.disabled = true;
   btn.classList.add("is-busy");
   btn.setAttribute("aria-busy", "true");
-  btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>' + esc(busyText || "处理中…") + "</span>";
+  btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>' + esc(busyText || tr("busy", "处理中…")) + "</span>";
   return btn;
 }
 

@@ -17,6 +17,7 @@
   var DISMISS_KEY = "fest7_pwa_hint_dismissed";
   var deferredPrompt = null;
   var hintTimer = null;
+  var hintMode = "";
 
   function isStandalone() {
     if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
@@ -47,19 +48,26 @@
 
   function showHint(mode) {
     if (isStandalone() || dismissed()) return;
+    hintMode = mode;
     var el = document.getElementById("pwa-hint");
     if (!el) return;
     var text = el.querySelector(".pwa-hint-text");
     var installBtn = el.querySelector("#pwa-install");
     if (mode === "ios") {
-      if (text) text.textContent = "在 Safari 点底部分享按钮，再选择「添加到主屏幕」。";
+      if (text) text.textContent = tr("pwa_ios", "在 Safari 点底部分享按钮，再选择「添加到主屏幕」。");
       if (installBtn) installBtn.hidden = true;
     } else {
-      if (text) text.textContent = "安装到桌面，打开更方便。";
+      if (text) text.textContent = tr("pwa_text", "安装到桌面，打开更方便。");
       if (installBtn) installBtn.hidden = false;
     }
     el.hidden = false;
   }
+
+  /* V13.8：员工页切换语言时，已显示的安装提示同步换文字 */
+  window.addEventListener("fest7-lang", function () {
+    var el = document.getElementById("pwa-hint");
+    if (el && !el.hidden && hintMode) showHint(hintMode);
+  });
 
   window.addEventListener("beforeinstallprompt", function (e) {
     e.preventDefault();

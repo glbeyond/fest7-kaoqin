@@ -1,9 +1,9 @@
-/* FEST7 考勤 PWA service worker（v13.7 · 界面 v2）.
+/* FEST7 考勤 PWA service worker（v13.8 · 界面 v2）.
  * 静态资源：cache-first，后台更新。
  * script.google.com API（含 POST）走网络，不写入缓存。
  */
-var CACHE_VER = "fest7-kaoqin-v13.7";
-var V = "?v=137";
+var CACHE_VER = "fest7-kaoqin-v13.8";
+var V = "?v=138";
 var PRECACHE = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ var PRECACHE = [
   "./config.js" + V,
   "./icons.js" + V,
   "./changelog.js" + V,
+  "./i18n.js" + V,
   "./utils.js" + V,
   "./api.js" + V,
   "./submit.js" + V,
